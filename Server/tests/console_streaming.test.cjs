@@ -24,10 +24,14 @@ function consoleApp() {
   const blobs = new Map();
   const revoked = [];
   const storage = new Map();
+  const intervals = [];
+  const events = new Map();
   let nextUrl = 0;
   class FakeWebSocket {
-    constructor() { this.binaryType = "blob"; }
-    close() {}
+    static OPEN = 1;
+    constructor() { this.binaryType = "blob"; this.readyState = 1; this.sent = []; }
+    close() { this.readyState = 3; }
+    send(message) { this.sent.push(JSON.parse(message)); }
     deliver(data) {
       // Emulate the browser default so a missing binaryType assignment fails.
       this.onmessage({ data: data instanceof ArrayBuffer && this.binaryType === "blob"
@@ -36,7 +40,8 @@ function consoleApp() {
   }
   const scope = vm.createContext({
     Blob, ArrayBuffer, Uint8Array, DataView, TextDecoder,
-    setInterval() {}, setTimeout() {}, clearTimeout() {},
+    setInterval(callback, delay) { intervals.push({callback, delay}); }, setTimeout() {}, clearTimeout() {},
+    addEventListener(name, callback) { events.set(name, callback); },
     console: { info() {}, debug() {}, error() {} },
     localStorage: { getItem: key => storage.get(key), removeItem(key) {storage.delete(key);}, setItem(key,value) {storage.set(key,value);} },
     navigator: {locks: {request: (_name, work) => work()}},
@@ -51,6 +56,8 @@ function consoleApp() {
       revokeObjectURL: (url) => revoked.push(url),
     },
     document: {
+      hidden: false,
+      addEventListener(name, callback) { events.set(`document:${name}`, callback); },
       createElement() { return { setAttribute() {}, appendChild() {} }; },
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, { appendChild() {}, removeAttribute(name) { delete this[name]; } });
@@ -68,8 +75,123 @@ function consoleApp() {
       type: "session_started", sessionId, deviceId: "device", serverProof: "test-server-proof",
     }));
   };
-  return { ws, scope, elements, blobs, revoked, start };
+  return { ws, scope, elements, blobs, revoked, start, intervals, events };
 }
+
+function inputApp() {
+  const app = consoleApp();
+  app.start();
+  app.ws.deliver(frame({width: 1000, height: 2000}));
+  const image = app.elements.get("screenImage");
+  image.getBoundingClientRect = () => ({left: 50, top: 30, width: 250, height: 500});
+  let captured;
+  image.setPointerCapture = id => { captured = id; };
+  image.hasPointerCapture = id => captured === id;
+  image.releasePointerCapture = id => { if (captured === id) captured = undefined; };
+  const pointer = (phase, x, y, overrides = {}) => image[`onpointer${phase}`]?.({
+    pointerId: 7, button: 0, isPrimary: true, clientX: x, clientY: y,
+    timeStamp: phase === "down" ? 100 : 550, currentTarget: image,
+    preventDefault() {}, ...overrides,
+  });
+  return {...app, image, pointer, captured: () => captured};
+}
+
+test("a tap and a captured drag send distinct controls at remote screen coordinates", () => {
+  const app = inputApp();
+  app.pointer("down", 100, 130);
+  assert.equal(app.captured(), 7);
+  app.pointer("up", 101, 131);
+  assert.deepEqual(app.ws.sent, [{type: "input_tap", sessionId: "session",
+    x: 204, y: 404, screenWidth: 1000, screenHeight: 2000}]);
+  app.pointer("down", 100, 130);
+  app.pointer("move", 250, 430);
+  app.pointer("up", 250, 430);
+  assert.deepEqual(app.ws.sent[1], {type: "input_swipe", sessionId: "session",
+    from: {x: 200, y: 400}, to: {x: 800, y: 1600}, durationMs: 450});
+  assert.equal(app.ws.sent.length, 2); // The compatibility click must not send another tap.
+  assert.equal(app.image.onclick, undefined);
+  assert.equal(app.captured(), undefined);
+});
+
+test("swipes captured outside the image clamp coordinates and protocol duration", () => {
+  const app = inputApp();
+  app.pointer("down", 100, 130);
+  app.pointer("up", 900, -100, {timeStamp: 30000});
+  assert.deepEqual(app.ws.sent, [{type: "input_swipe", sessionId: "session",
+    from: {x: 200, y: 400}, to: {x: 999, y: 0}, durationMs: 10000}]);
+});
+
+for (const cancellation of ["pointercancel", "lostcapture", "blur", "hidden", "session-switch", "session-end", "disconnect", "rotation"]) {
+  test(`an interrupted gesture never controls the device after ${cancellation}`, () => {
+    const app = inputApp();
+    app.pointer("down", 100, 130);
+    if (cancellation === "pointercancel") app.pointer("cancel", 200, 230);
+    if (cancellation === "lostcapture") app.image.onlostpointercapture?.({pointerId: 7});
+    if (cancellation === "blur") app.events.get("blur")?.();
+    if (cancellation === "hidden") { app.scope.document.hidden = true; app.events.get("document:visibilitychange")?.(); }
+    if (cancellation === "session-switch") {
+      app.start(app.ws, "other");
+      vm.runInContext("selectSession('session')", app.scope);
+    }
+    if (cancellation === "session-end") app.ws.deliver(JSON.stringify({type: "session_end", sessionId: "session"}));
+    if (cancellation === "disconnect") app.ws.onclose();
+    if (cancellation === "rotation") app.ws.deliver(frame({frameId: 2, width: 2000, height: 1000}));
+    app.pointer("up", 250, 430);
+    assert.deepEqual(app.ws.sent, []);
+    assert.equal(app.captured(), undefined);
+  });
+}
+
+test("secondary buttons and pointers cannot replace or finish a primary gesture", () => {
+  const app = inputApp();
+  app.pointer("down", 100, 130, {button: 2});
+  app.pointer("up", 100, 130, {button: 2});
+  assert.deepEqual(app.ws.sent, []);
+  app.pointer("down", 100, 130);
+  app.pointer("down", 200, 230, {pointerId: 8, isPrimary: false});
+  app.pointer("up", 200, 230, {pointerId: 8, isPrimary: false});
+  app.pointer("cancel", 200, 230, {pointerId: 8});
+  app.pointer("up", 100, 130);
+  assert.equal(app.ws.sent.length, 1);
+  assert.equal(app.ws.sent[0].type, "input_tap");
+});
+
+test("a drag returning to its start does not become an accidental tap", () => {
+  const app = inputApp();
+  app.pointer("down", 100, 130);
+  app.pointer("move", 200, 230);
+  app.pointer("up", 101, 131);
+  assert.deepEqual(app.ws.sent, []);
+});
+
+test("a layout change during a gesture discards its stale coordinates", () => {
+  const app = inputApp();
+  app.pointer("down", 100, 130);
+  app.image.getBoundingClientRect = () => ({left: 80, top: 30, width: 250, height: 500});
+  app.pointer("up", 250, 430);
+  assert.deepEqual(app.ws.sent, []);
+});
+
+test("six visible consoles leave room in the shared device-list budget", () => {
+  // Each window starts with an HTTP list and a WebSocket watch request.
+  let requests = 6 * 2;
+  const apps = Array.from({length: 6}, () => consoleApp());
+  for (const app of apps) app.scope.refreshDevices = async () => { requests++; };
+  for (let elapsed = 1000; elapsed < 60000; elapsed += 1000) {
+    for (const app of apps) for (const timer of app.intervals) {
+      if (elapsed % timer.delay === 0) timer.callback();
+    }
+  }
+  assert.ok(requests <= 24, `${requests} automatic lists leave no manual refresh budget`);
+  const app = apps[0];
+  const before = requests;
+  app.scope.document.hidden = true;
+  app.intervals[0].callback();
+  app.scope.document.hidden = false;
+  vm.runInContext("state.token = ''", app.scope);
+  app.intervals[0].callback();
+  assert.equal(requests, before);
+});
 
 test("binary WebSocket frames render the exact JPEG with UTF-8 metadata", async () => {
   const app = consoleApp();

@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# These entry points run under POSIX shells, including from a Windows checkout.
+*.sh text eol=lf
+Android/gradlew text eol=lf

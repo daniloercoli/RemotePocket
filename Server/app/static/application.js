@@ -94,9 +94,17 @@
     $("recoveryTitle").textContent = reset ? "Una nuova password." : verify ? "Conferma la tua email." : "Ritrova il tuo accesso.";
     $("recoveryDescription").textContent = reset ? "Scegli una password sicura per tornare nel tuo spazio." : verify ? "Conferma questo indirizzo per ricevere le comunicazioni e recuperare il tuo account." : "Ti invieremo un link all’indirizzo email verificato del tuo account.";
     $("recoveryEyebrow").textContent = verify ? "VERIFICA EMAIL" : "RECUPERO ACCOUNT";
-    $("recoveryEmailField").hidden = reset || verify; $("recoveryEmail").required = !reset && !verify;
-    $("resetFields").hidden = !reset || !hasToken; $("newPassword").required = reset && hasToken;
-    $("newPasswordConfirm").required = reset && hasToken;
+    $("recoveryEmailField").hidden = reset || verify;
+    $("recoveryEmail").disabled = reset || verify;
+    $("recoveryEmail").required = !reset && !verify;
+    $("resetFields").hidden = !reset || !hasToken;
+    for (const id of ["newPassword", "newPasswordConfirm"]) {
+      const field = $(id);
+      field.disabled = !reset || !hasToken;
+      field.required = reset && hasToken;
+      // Hidden controls still participate in form validation unless disabled.
+      if (field.disabled) field.setCustomValidity("");
+    }
     $("invalidLink").hidden = !(reset || verify) || hasToken || recoveryCompleted;
     $("newRecoveryLink").hidden = !reset || hasToken || recoveryCompleted;
     $("requestReset").hidden = reset || verify;

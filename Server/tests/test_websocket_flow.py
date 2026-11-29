@@ -111,6 +111,23 @@ def test_console_starts_session_and_relays_messages(
             assert relayed_tap["type"] == "input_tap"
             assert relayed_tap["x"] == 10
 
+            swipe = {
+                "type": "input_swipe",
+                "sessionId": session_id,
+                "from": {"x": 10, "y": 180},
+                "to": {"x": 10, "y": 20},
+                "durationMs": 450,
+            }
+            console_ws.send_json(swipe)
+            assert device_ws.receive_json() == swipe
+            quick_settings = {
+                "type": "input_global_action",
+                "sessionId": session_id,
+                "action": "QUICK_SETTINGS",
+            }
+            console_ws.send_json(quick_settings)
+            assert device_ws.receive_json() == quick_settings
+
             payload = binary_frame(session_id)
             device_ws.send_bytes(payload)
             assert console_ws.receive_bytes() == payload

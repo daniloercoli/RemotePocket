@@ -216,7 +216,8 @@ function activityApp() {
     const device=params.get('device_id')||'all', more=params.has('cursor');
     return {events:[{created_at:'2026-09-13T12:00:00Z',event_type:more?'older':'latest',device_id:device,details:{}}],next_cursor:more?null:`cursor-${device}`};
   };
-  return {...a,queries,poll:()=>a.intervals.find(interval=>interval.delay===30000).callback()};
+  // Device polling has the same period; account.js registers history polling last.
+  return {...a,queries,poll:()=>a.intervals.findLast(interval=>interval.delay===30000).callback()};
 }
 
 for (const [id,value] of [['activityDevice','device-B'],['activityType','login'],['activityStart','2026-09-12T10:00'],['activityEnd','2026-09-13T15:00']]) {

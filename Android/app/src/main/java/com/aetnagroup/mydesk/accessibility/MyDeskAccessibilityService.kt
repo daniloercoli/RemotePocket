@@ -100,13 +100,7 @@ class MyDeskAccessibilityService : AccessibilityService() {
     }
 
     fun globalAction(action: String) {
-        val globalAction = when (action.uppercase()) {
-            "BACK" -> GLOBAL_ACTION_BACK
-            "HOME" -> GLOBAL_ACTION_HOME
-            "RECENTS" -> GLOBAL_ACTION_RECENTS
-            "NOTIFICATIONS" -> GLOBAL_ACTION_NOTIFICATIONS
-            else -> return
-        }
+        val globalAction = globalActionId(action) ?: return
         performGlobalAction(globalAction)
     }
 

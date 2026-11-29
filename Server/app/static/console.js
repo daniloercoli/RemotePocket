@@ -38,6 +38,7 @@ const state = {
   frameWidth: 0,
   frameHeight: 0,
   lastFrameUrl: null,
+  screenGesture: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -649,6 +650,9 @@ function renderTabs() {
 
 function showSession() {
   const session = state.sessions.get(state.activeSessionId);
+  const gesture = state.screenGesture;
+  if (gesture && (session !== gesture.session || session.closing ||
+      session.frameWidth !== gesture.width || session.frameHeight !== gesture.height)) cancelScreenGesture();
   state.sessionId = session?.sessionId || "";
   state.deviceId = session?.deviceId || "";
   state.frameWidth = session?.frameWidth || 0;
@@ -749,20 +753,71 @@ $("devices").onclick = async (event) => {
   }
 };
 
-$("screenImage").onclick = (event) => {
-  if (!state.sessionId || !state.frameWidth || !state.frameHeight) return;
+function cancelScreenGesture() {
+  const gesture = state.screenGesture;
+  state.screenGesture = null;
+  if (gesture && $("screenImage").hasPointerCapture?.(gesture.pointerId)) {
+    $("screenImage").releasePointerCapture(gesture.pointerId);
+  }
+}
+
+function screenPoint(event, gesture) {
+  return {
+    x: Math.max(0, Math.min(gesture.width - 1,
+      Math.round((event.clientX - gesture.rect.left) / gesture.rect.width * gesture.width))),
+    y: Math.max(0, Math.min(gesture.height - 1,
+      Math.round((event.clientY - gesture.rect.top) / gesture.rect.height * gesture.height))),
+  };
+}
+
+$("screenImage").onpointerdown = event => {
+  if (event.button !== 0 || event.isPrimary === false || state.screenGesture) return;
+  const session = state.sessions.get(state.activeSessionId);
   const rect = event.currentTarget.getBoundingClientRect();
-  const x = Math.round(((event.clientX - rect.left) / rect.width) * state.frameWidth);
-  const y = Math.round(((event.clientY - rect.top) / rect.height) * state.frameHeight);
-  sendWs({
-    type: "input_tap",
-    sessionId: state.sessionId,
-    x,
-    y,
-    screenWidth: state.frameWidth,
-    screenHeight: state.frameHeight,
-  });
+  if (!session || session.closing || !session.frameWidth || !session.frameHeight ||
+      !rect.width || !rect.height || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY) ||
+      event.clientX < rect.left || event.clientX > rect.left + rect.width ||
+      event.clientY < rect.top || event.clientY > rect.top + rect.height) return;
+  event.preventDefault();
+  state.screenGesture = {session, ws: state.ws, pointerId: event.pointerId,
+    width: session.frameWidth, height: session.frameHeight, rect,
+    clientX: event.clientX, clientY: event.clientY, startedAt: event.timeStamp, moved: false};
+  state.screenGesture.from = screenPoint(event, state.screenGesture);
+  event.currentTarget.setPointerCapture(event.pointerId);
 };
+
+$("screenImage").onpointermove = event => {
+  const gesture = state.screenGesture;
+  if (gesture?.pointerId === event.pointerId &&
+      Math.hypot(event.clientX - gesture.clientX, event.clientY - gesture.clientY) >= 8) gesture.moved = true;
+};
+
+$("screenImage").onpointerup = event => {
+  const gesture = state.screenGesture;
+  if (!gesture || gesture.pointerId !== event.pointerId) return;
+  cancelScreenGesture();
+  const session = state.sessions.get(state.activeSessionId);
+  const rect = event.currentTarget.getBoundingClientRect();
+  if (event.button !== 0 || session !== gesture.session || session.closing || state.ws !== gesture.ws ||
+      session.frameWidth !== gesture.width || session.frameHeight !== gesture.height ||
+      !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY) ||
+      ["left", "top", "width", "height"].some(key => rect[key] !== gesture.rect[key])) return;
+  const to = screenPoint(event, gesture);
+  const dragged = Math.hypot(event.clientX - gesture.clientX, event.clientY - gesture.clientY) >= 8;
+  if (dragged) {
+    sendWs({type: "input_swipe", sessionId: session.sessionId, from: gesture.from, to,
+      durationMs: Math.max(80, Math.min(10000, Math.round(event.timeStamp - gesture.startedAt)))});
+  } else if (!gesture.moved) {
+    sendWs({type: "input_tap", sessionId: session.sessionId, ...to,
+      screenWidth: gesture.width, screenHeight: gesture.height});
+  }
+};
+
+$("screenImage").onpointercancel = $("screenImage").onlostpointercapture = event => {
+  if (state.screenGesture?.pointerId === event.pointerId) cancelScreenGesture();
+};
+globalThis.addEventListener?.("blur", cancelScreenGesture);
+document.addEventListener?.("visibilitychange", () => { if (document.hidden) cancelScreenGesture(); });
 
 document.querySelectorAll("[data-action]").forEach((button) => {
   button.onclick = () => {
@@ -795,7 +850,9 @@ if (state.token) {
 }
 
 for (const id of ["deviceSearch", "deviceStatus", "deviceSort"]) $(id).oninput = () => renderDevices(state.devices);
-setInterval(() => { if (!document.hidden && state.token) refreshDevices().catch(error => log(error.message)); }, 5000);
+// Six visible consoles must fit within the shared 30 device-list requests/minute,
+// including initial HTTP lists, WebSocket watches and explicit refreshes.
+setInterval(() => { if (!document.hidden && state.token) refreshDevices().catch(error => log(error.message)); }, 30000);
 
 $("sessionTabs").onkeydown = (event) => {
   if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) || !state.sessions.size) return;
