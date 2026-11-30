@@ -10,8 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.account_service import AccountService, normalize_email
-from app.auth_service import AuthenticationError
 from app.audit import write_audit
+from app.auth_service import AuthenticationError
 from app.dependencies import get_current_user, get_db
 from app.email_outbox import enqueue, notification, queue_verification
 from app.models import LoginSession, MfaChallenge, User
@@ -22,6 +22,15 @@ from app.timeutils import iso_utc, utc_now
 router = APIRouter(prefix="/api/auth", tags=["account"])
 DB = Annotated[Session, Depends(get_db)]
 Owner = Annotated[User, Depends(get_current_user)]
+
+
+def account_service(request, db):
+    return AccountService(
+        db,
+        request.app.state.settings,
+        request.app.state.metrics,
+        request.app.state.login_verification_gate,
+    )
 
 
 class EmailRequest(BaseModel):
@@ -99,7 +108,7 @@ def config(request: Request, db: DB):
 )
 def change_password(payload: PasswordChange, request: Request, db: DB, user: Owner):
     def operation():
-        AccountService(db, request.app.state.settings).change_password(
+        account_service(request, db).change_password(
             user,
             payload.password,
             payload.new_password,
@@ -147,7 +156,7 @@ def login_sessions(request: Request, db: DB, user: Owner):
     dependencies=[rate_limit("revoke-login", 10, 60, per_user=True)],
 )
 def revoke_login(login_id: str, request: Request, db: DB, user: Owner):
-    service = AccountService(db, request.app.state.settings)
+    service = account_service(request, db)
     service._lock_user(user.id)
     target = db.scalar(
         select(LoginSession).where(
@@ -178,7 +187,7 @@ def change_email(payload: EmailChange, request: Request, db: DB, user: Owner):
     recipient_limit(request, payload.email, "verification", user.id)
 
     def operation():
-        service = AccountService(db, request.app.state.settings)
+        service = account_service(request, db)
         locked = service.confirm_identity(
             user, payload.password, payload.code, payload.recovery_code
         )
@@ -195,7 +204,7 @@ def resend(request: Request, db: DB, user: Owner):
     recipient_limit(request, user.pending_email or "", "verification", user.id)
 
     def operation():
-        service = AccountService(db, request.app.state.settings)
+        service = account_service(request, db)
         locked = service._lock_user(user.id)
         queue_verification(db, service.settings, locked)
         return {"message": "Verifica accodata."}
@@ -207,7 +216,7 @@ def resend(request: Request, db: DB, user: Owner):
 def verify_email(payload: TokenRequest, request: Request, db: DB):
     def operation():
         settings = request.app.state.settings
-        user, previous = AccountService(db, settings).verify_email(payload.token)
+        user, previous = account_service(request, db).verify_email(payload.token)
         for email in set(filter(None, [previous, user.email])):
             notification(
                 db,
@@ -228,12 +237,14 @@ def verify_mfa(payload: ChallengeRequest, request: Request, db: DB):
         )
     )
     if challenge:
-        enforce_limit(request.app, "mfa-account", challenge.user_id, 5, 60)
+        enforce_limit(
+            request.app, "mfa-account", challenge.user_id, 5, 60, request=request
+        )
     from app.routes.auth import request_info
 
     return execute(
         db,
-        lambda: AccountService(db, request.app.state.settings).verify_challenge(
+        lambda: account_service(request, db).verify_challenge(
             payload.challenge_token,
             payload.code,
             payload.recovery_code,
@@ -245,7 +256,7 @@ def verify_mfa(payload: ChallengeRequest, request: Request, db: DB):
 @router.post("/mfa/setup", dependencies=[rate_limit("mfa-setup", 5, 60, per_user=True)])
 def setup(payload: Confirmation, request: Request, db: DB, user: Owner):
     def operation():
-        secret, uri = AccountService(db, request.app.state.settings).setup(
+        secret, uri = account_service(request, db).setup(
             user, session_id(request), payload.password
         )
         image = qrcode.make(uri, image_factory=qrcode.image.svg.SvgPathImage)
@@ -267,15 +278,15 @@ def confirm(payload: FactorRequest, request: Request, db: DB, user: Owner):
     return execute(
         db,
         lambda: {
-            "recovery_codes": AccountService(
-                db, request.app.state.settings
-            ).confirm_setup(user, session_id(request), payload.code)
+            "recovery_codes": account_service(request, db).confirm_setup(
+                user, session_id(request), payload.code
+            )
         },
     )
 
 
 def change_mfa(payload, request, db, user, disable):
-    service = AccountService(db, request.app.state.settings)
+    service = account_service(request, db)
     user = service.confirm_identity(
         user, payload.password, payload.code, payload.recovery_code
     )
@@ -284,6 +295,7 @@ def change_mfa(payload, request, db, user, disable):
     codes = [] if disable else service.recovery_codes(user)
     if disable:
         from sqlalchemy import delete
+
         from app.models import RecoveryCode
 
         user.totp_secret = None

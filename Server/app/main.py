@@ -14,17 +14,18 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import update
 from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
 
-from app.config import get_settings, Settings
+from app.config import Settings, get_settings
 from app.database import create_db_engine, create_session_factory, init_db
 from app.dependencies import require_monitoring_access
 from app.email_outbox import EmailOutbox
 from app.error_handlers import setup_error_handlers
 from app.health_checks import HealthChecker, run_health_check
 from app.logging_config import setup_logging
+from app.login_protection import LoginProtectionWorker, LoginVerificationGate
 from app.metrics import Metrics
 from app.models import Device, RemoteSession
 from app.observability import ObservabilityMiddleware
-from app.routes import activity, account, auth, console, devices, pairing, websocket
+from app.routes import account, activity, auth, console, devices, pairing, websocket
 from app.shutdown import GracefulShutdownHandler, ShutdownConfig
 from app.timeutils import utc_now
 from app.tracing import instrument, setup_tracing
@@ -110,10 +111,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await manager.relay.start(manager.handle_relay_message)
                 manager.relay.broadcast({"type": "snapshot_request"})
             await app.state.email_outbox.start()
+            await app.state.login_protection_worker.start()
             yield
         finally:
             lifespan_users -= 1
             await app.state.shutdown_handler.initiate_shutdown(app)
+            await app.state.login_protection_worker.close()
             await app.state.email_outbox.close()
             if manager.relay is not None:
                 await manager.relay.close()
@@ -134,6 +137,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db_engine = engine
     app.state.SessionLocal = create_session_factory(engine)
     app.state.email_outbox = EmailOutbox(app.state.SessionLocal, settings, metrics)
+    app.state.login_verification_gate = LoginVerificationGate(
+        settings.login_max_concurrent_verifications
+    )
+    app.state.login_protection_worker = LoginProtectionWorker(
+        app.state.SessionLocal, settings, metrics
+    )
     app.state.ws_manager = manager
     app.state.metrics = metrics
     app.state.health_checker = HealthChecker()

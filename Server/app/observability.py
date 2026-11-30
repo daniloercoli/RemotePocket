@@ -1,10 +1,10 @@
 """ASGI request context, access logs and metrics, including failures and WebSockets."""
 
 import asyncio
-from contextlib import suppress
 import logging
 import re
 import time
+from contextlib import suppress
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
@@ -102,12 +102,25 @@ class ObservabilityMiddleware:
                         )
                     if status == 401:
                         metrics.record_auth_failure("http")
+                    elif status == 429 and not scope.get("state", {}).get(
+                        "rate_limit_recorded", False
+                    ):
+                        # Shared enforcement records its precise scope before raising.
+                        metrics.record_rate_limit("http-other")
                 else:
                     accepted, status = True, 1000
             elif message["type"] == "websocket.close":
                 status = message.get("code", 1000)
                 if status == 4401:
                     metrics.record_auth_failure(connection_type)
+                elif status == 4429 and message.get("reason") != "shared_rate_limit":
+                    metrics.record_rate_limit(
+                        {
+                            "control_rate_limit": "ws-local-control",
+                            "screen_rate_limit": "ws-screen",
+                            "console_connection_limit": "ws-connections",
+                        }.get(message.get("reason"), "ws-other")
+                    )
             if is_http:
                 await send(message)
             else:

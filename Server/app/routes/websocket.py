@@ -9,16 +9,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit import write_audit
-from app.authentication import authenticate_user
 from app.auth_service import AuthService
+from app.authentication import authenticate_user
 from app.device_auth import DeviceChallenges, verify_proof
 from app.models import Device, RemoteSession, User
-from app.routes.devices import serialize_device, publish_device
+from app.rate_limiting import enforce_limit
+from app.routes.devices import publish_device, serialize_device
 from app.screen_frames import parse_screen_frame_header
 from app.security import generate_id, hash_secret
 from app.timeutils import utc_now
-from app.rate_limiting import enforce_limit
-from app.websocket_validation import parse_control
 from app.websocket_limits import (
     FrameBudget,
     WebSocketRateLimiter,
@@ -26,6 +25,7 @@ from app.websocket_limits import (
     allow_upgrade,
     reject_connection,
 )
+from app.websocket_validation import parse_control
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["websocket"])
@@ -654,6 +654,7 @@ async def _handle_session_start(
         else None
     )
     if server_proof is None:
+        websocket.app.state.metrics.record_auth_failure("device_password")
         write_audit(
             db,
             "session_failed",

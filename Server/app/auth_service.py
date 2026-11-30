@@ -8,15 +8,17 @@ from sqlalchemy.orm import Session
 
 from app.audit import write_audit
 from app.config import Settings
+from app.login_protection import LoginProtection, default_verification_gate
 from app.models import (
-    MfaChallenge,
-    PasswordHistory,
     LoginAttempt,
     LoginSession,
+    MfaChallenge,
+    PasswordHistory,
     PasswordResetToken,
     RefreshToken,
     User,
 )
+from app.password_policy import validate_password
 from app.security import (
     create_access_token,
     create_refresh_token,
@@ -24,9 +26,8 @@ from app.security import (
     hash_secret,
     verify_password,
 )
-from app.timeutils import naive_utc, utc_now
-from app.password_policy import validate_password
 from app.session_management import SessionManager
+from app.timeutils import utc_now
 
 
 class AuthenticationError(ValueError):
@@ -36,10 +37,15 @@ class AuthenticationError(ValueError):
 class AuthService:
     """Service for user authentication operations."""
 
-    def __init__(self, db: Session, settings: Settings):
+    def __init__(
+        self, db: Session, settings: Settings, metrics=None, verification_gate=None
+    ):
         self.db = db
         self.settings = settings
         self.session_manager = SessionManager(db, settings)
+        self.metrics = metrics
+        self.login_protection = LoginProtection(db, settings, metrics)
+        self.verification_gate = verification_gate or default_verification_gate
 
     def register(self, username: str, password: str, email: str | None = None) -> User:
         """Register a new user."""
@@ -103,17 +109,25 @@ class AuthService:
 
         user_id = self.db.scalar(select(User.id).where(User.username == username))
         user = self._lock_user(user_id) if user_id else None
+        blocked = self.login_protection.check(username, ip_address, user)
         # Missing and locked accounts must also perform one Argon2 check. Keep
         # denial details in the audit trail, not in the public login response.
-        password_valid = verify_password(password, user.password_hash if user else None)
+        with self.verification_gate.acquire(self.metrics):
+            password_valid = verify_password(
+                password, user.password_hash if user else None
+            )
 
         # Check lockout
-        if self._check_lockout(user):
+        if blocked:
+            self.login_protection.record_blocked(username, ip_address, blocked)
             write_audit(
                 self.db,
                 "login_blocked",
                 owner_id=user.id if user else None,
-                username=username,
+                payload={
+                    "reason": blocked,
+                    "username_key": self.login_protection.username_key(username),
+                },
                 ip_address=ip_address,
                 user_agent=user_agent,
             )
@@ -136,7 +150,7 @@ class AuthService:
                 self.db,
                 "login_failed",
                 owner_id=user.id if user else None,
-                username=username,
+                payload={"username_key": self.login_protection.username_key(username)},
                 ip_address=ip_address,
                 user_agent=user_agent,
             )
@@ -161,6 +175,9 @@ class AuthService:
             )
             raise AuthenticationError("Invalid credentials")
 
+        # Password verification resets only the username budget, including when
+        # MFA is still required. IP and distributed failure evidence stays intact.
+        self.login_protection.record_verified(username, ip_address, user)
         if user.totp_secret:
             write_audit(self.db, "mfa_challenge_created", owner_id=user.id)
             challenge = secrets.token_urlsafe(32)
@@ -183,6 +200,7 @@ class AuthService:
         ip_address = request_info.get("ip_address")
         user_agent = request_info.get("user_agent")
         username = user.username
+        self.login_protection.clear_username(user, include_factor=True)
         self._record_login_attempt(user, username, ip_address, user_agent, success=True)
         login_session = self.session_manager.create_session(
             user.id,
@@ -327,18 +345,7 @@ class AuthService:
         write_audit(self.db, "logout", owner_id=user_id)
 
     def _check_lockout(self, user: User | None) -> bool:
-        """Check if the user is currently locked out."""
-        if user is None or user.locked_until is None:
-            return False
-
-        if utc_now() < naive_utc(user.locked_until):
-            return True
-
-        # Lockout period expired, reset
-        user.locked_until = None
-        user.failed_login_attempts = 0
-        self.db.add(user)
-        return False
+        return bool(user and self.login_protection.check(user.username, None, user))
 
     def _record_login_attempt(
         self,
@@ -349,12 +356,13 @@ class AuthService:
         success: bool,
         *,
         count_failure: bool = True,
+        password_failure: bool = True,
     ) -> None:
         """Record a login attempt."""
         login_attempt = LoginAttempt(
             id=secrets.token_urlsafe(16),
             user_id=user.id if user else None,
-            username=username,
+            username=user.username if user else "<unknown>",
             success=success,
             ip_address=ip_address,
             user_agent=user_agent,
@@ -362,13 +370,10 @@ class AuthService:
         self.db.add(login_attempt)
         self.db.flush()
 
-        # The caller holds the user lock, so concurrent failures cannot lose increments.
-        if not success and count_failure and user:
-            user.failed_login_attempts += 1
-            if user.failed_login_attempts >= self.settings.max_login_attempts:
-                user.locked_until = utc_now() + timedelta(
-                    minutes=self.settings.lockout_duration_minutes
-                )
+        if not success and count_failure:
+            self.login_protection.record_failure(
+                username, ip_address, user, aggregate=password_failure
+            )
 
     def _remember_password(self, user: User) -> None:
         self.db.add(
@@ -487,6 +492,7 @@ class AuthService:
         )
         user.failed_login_attempts = 0
         user.locked_until = None
+        self.login_protection.clear_username(user, include_factor=True)
         self.db.add(user)
         write_audit(
             self.db,

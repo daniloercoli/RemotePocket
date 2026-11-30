@@ -31,7 +31,11 @@ async def allow_upgrade(websocket):
         return True
     except HTTPException as error:
         # Convey a retryable close code; pre-accept 403 means revoked credentials to Android.
-        await reject_connection(websocket, 4429 if error.status_code == 429 else 1013)
+        await reject_connection(
+            websocket,
+            4429 if error.status_code == 429 else 1013,
+            "shared_rate_limit" if error.status_code == 429 else "",
+        )
         return False
 
 
@@ -50,7 +54,10 @@ async def allow_control(websocket, scope, owner_id, connection_limiter):
         )
         return True
     except HTTPException as error:
-        await websocket.close(code=4429 if error.status_code == 429 else 1013)
+        await websocket.close(
+            code=4429 if error.status_code == 429 else 1013,
+            reason="shared_rate_limit" if error.status_code == 429 else "",
+        )
         return False
 
 

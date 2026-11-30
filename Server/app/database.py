@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import create_engine, event, text, inspect
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -70,7 +70,15 @@ def init_db(engine: Engine) -> None:
             # Inspect before any DDL: never partially upgrade a previous database.
             additions = {"connection_mode", "wake_key_encrypted"}
             missing_device_columns = set()
+            protection_tables = {
+                "login_protection_budgets",
+                "login_protection_attempts",
+                "login_protection_state",
+                "login_protection_alerts",
+            }
             for table in Base.metadata.sorted_tables:
+                if table.name in protection_tables and table.name not in existing:
+                    continue
                 columns = (
                     {column["name"] for column in inspector.get_columns(table.name)}
                     if table.name in existing
@@ -100,6 +108,12 @@ def init_db(engine: Engine) -> None:
         connection.execute(
             text(
                 "INSERT INTO bootstrap_lock (id) VALUES (1) ON CONFLICT (id) DO NOTHING"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO login_protection_state (id, alerts_queued) VALUES (1, 0) "
+                "ON CONFLICT (id) DO NOTHING"
             )
         )
 

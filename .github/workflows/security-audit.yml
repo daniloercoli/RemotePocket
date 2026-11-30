@@ -57,6 +57,20 @@ jobs:
           python -m pip install --upgrade 'pip>=26.2'
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install -e '.[dev]'
+      - name: Prepare production nginx for proxy regressions
+        if: matrix.database == 'sqlite'
+        run: |
+          docker pull nginx:stable-alpine
+          nginx_runner="$RUNNER_TEMP/mydesk-test-nginx"
+          cat > "$nginx_runner" <<'SH'
+          #!/bin/sh
+          exec docker run --rm --network host --sig-proxy=true \
+            --user "$(id -u):$(id -g)" \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --entrypoint nginx nginx:stable-alpine -e stderr "$@"
+          SH
+          chmod +x "$nginx_runner"
+          echo "MYDESK_TEST_NGINX=$nginx_runner" >> "$GITHUB_ENV"
       - name: Run backend and console regressions
         working-directory: Server
         run: |

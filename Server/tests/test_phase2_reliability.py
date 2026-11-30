@@ -227,7 +227,13 @@ def test_tracing_emits_http_database_and_websocket_spans_with_parent_context():
         assert response.status_code == 200
         spans = exporter.get_finished_spans()
         http = next(s for s in spans if s.name == "GET /test/query")
-        db = next(s for s in spans if s.name == "db.query")
+        # Maintenance now emits database spans independently of HTTP requests.
+        # Check the request's query, without relying on background scheduling.
+        db = next(
+            s
+            for s in spans
+            if s.name == "db.query" and s.context.trace_id == http.context.trace_id
+        )
         assert http.context.trace_id == int("12345678901234567890123456789012", 16)
         assert db.parent.span_id == http.context.span_id
         assert "db.statement" not in db.attributes

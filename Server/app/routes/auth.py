@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.auth_service import AuthenticationError, AuthService
 from app.dependencies import get_current_user, get_db
-from app.models import User, BootstrapLock
+from app.models import BootstrapLock, User
 from app.rate_limiting import rate_limit, recipient_limit
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -53,7 +53,12 @@ def bootstrap_owner(
     db.execute(update(BootstrapLock).where(BootstrapLock.id == 1).values(id=1))
     if db.scalar(select(func.count(User.id))):
         raise HTTPException(409, "Owner gia' inizializzato")
-    service = AuthService(db, request.app.state.settings)
+    service = AuthService(
+        db,
+        request.app.state.settings,
+        request.app.state.metrics,
+        request.app.state.login_verification_gate,
+    )
     try:
         user = service.register(payload.username, payload.password, payload.email)
         if user.pending_email and service.settings.email_available:
@@ -107,9 +112,12 @@ def login_owner(
     payload: AuthRequest, request: Request, db: Annotated[Session, Depends(get_db)]
 ):
     try:
-        result = AuthService(db, request.app.state.settings).login(
-            payload.username, payload.password, request_info(request)
-        )
+        result = AuthService(
+            db,
+            request.app.state.settings,
+            request.app.state.metrics,
+            request.app.state.login_verification_gate,
+        ).login(payload.username, payload.password, request_info(request))
         db.commit()
         return (
             JSONResponse(result, status_code=202)

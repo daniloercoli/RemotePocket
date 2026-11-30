@@ -1,24 +1,22 @@
 from __future__ import annotations
 
-from typing import Annotated
 import secrets
 from datetime import UTC, timedelta
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy import select, update
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from typing import Literal
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.account_service import decrypt, encrypt
 from app.audit import write_audit
 from app.dependencies import get_current_user, get_db
 from app.models import Device, RemoteSession, User
-from app.timeutils import utc_now, iso_utc
-from app.rate_limiting import rate_limit
-from app.rate_limiting import enforce_limit
+from app.rate_limiting import enforce_limit, rate_limit
 from app.security import hash_secret
-from app.account_service import encrypt, decrypt
-from app.wake_protocol import new_key, sign_message, WAKE_TTL_SECONDS
+from app.timeutils import iso_utc, utc_now
+from app.wake_protocol import WAKE_TTL_SECONDS, new_key, sign_message
 
 router = APIRouter(prefix="/api/devices", tags=["devices"])
 
@@ -70,7 +68,9 @@ async def configure_agent(
         or not secrets.compare_digest(device.token_hash, hash_secret(token))
     ):
         raise HTTPException(401, "Token dispositivo non valido")
-    enforce_limit(request.app, "agent-config-device", device.id, 10, 60)
+    enforce_limit(
+        request.app, "agent-config-device", device.id, 10, 60, request=request
+    )
     settings = request.app.state.settings
     if not settings.encryption_key:
         raise HTTPException(503, "Configurare MYDESK_ENCRYPTION_KEY per l’attivazione")
@@ -119,7 +119,7 @@ def create_wake_message(
         raise HTTPException(409, "Configurare l’attivazione nell’app Android")
     if not request.app.state.settings.encryption_key:
         raise HTTPException(503, "Cifratura attivazione non configurata")
-    enforce_limit(request.app, "wake-message-device", device.id, 3, 60)
+    enforce_limit(request.app, "wake-message-device", device.id, 3, 60, request=request)
     expires = (utc_now() + timedelta(seconds=WAKE_TTL_SECONDS)).replace(microsecond=0)
     message = sign_message(
         device.id,

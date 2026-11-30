@@ -16,6 +16,65 @@ insieme a questo programma. Se non è così, vedere <https://www.gnu.org/license
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 
+# These values come from code, never from paths, credentials or client input.
+RATE_LIMIT_SCOPES = frozenset(
+    {
+        "bootstrap",
+        "register",
+        "login",
+        "refresh",
+        "logout",
+        "me",
+        "password-reset",
+        "password-change",
+        "login-sessions",
+        "revoke-login",
+        "recovery",
+        "recovery-recipient",
+        "verification",
+        "verification-owner",
+        "verification-interval",
+        "email-verify",
+        "mfa-verify",
+        "mfa-account",
+        "mfa-setup",
+        "mfa-confirm",
+        "mfa-change",
+        "activity",
+        "pairing-codes",
+        "pair-device",
+        "agent-config-ip",
+        "agent-config-device",
+        "wake-message",
+        "wake-message-device",
+        "devices",
+        "revoke-device",
+        "rename-device",
+        "ws-upgrade",
+        "ws-device-control",
+        "ws-console-control",
+        "session-challenge",
+        "session-start",
+        "http-other",
+        "ws-other",
+        "ws-local-control",
+        "ws-screen",
+        "ws-connections",
+    }
+)
+LOGIN_PROTECTION_EVENTS = frozenset(
+    {
+        "invalid",
+        "blocked_username",
+        "blocked_ip",
+        "lock_username",
+        "lock_ip",
+        "distributed",
+        "saturated",
+    }
+)
+SECURITY_NOTIFICATION_OUTCOMES = frozenset({"queued", "unavailable", "full"})
+
 
 class Metrics:
     def __init__(self, enabled: bool = True):
@@ -40,6 +99,30 @@ class Metrics:
             ["auth_type"],
             registry=self.registry,
         )
+        self.rate_limit_rejections = Counter(
+            "mydesk_rate_limit_rejections_total",
+            "Rejected shared budgets and local resource limits",
+            ["scope"],
+            registry=self.registry,
+        )
+        self.login_protection_events = Counter(
+            "mydesk_login_protection_events_total",
+            "Login protection decisions without account or network identifiers",
+            ["event_type"],
+            registry=self.registry,
+        )
+        self.security_notifications = Counter(
+            "mydesk_security_notifications_total",
+            "Security notification enqueue outcomes",
+            ["outcome"],
+            registry=self.registry,
+        )
+        if self.enabled:
+            # A zero baseline lets Prometheus observe the first rare lockout.
+            for event_type in LOGIN_PROTECTION_EVENTS:
+                self.login_protection_events.labels(event_type)
+            for outcome in SECURITY_NOTIFICATION_OUTCOMES:
+                self.security_notifications.labels(outcome)
         self.session_events = Counter(
             "session_events_total",
             "Remote session lifecycle",
@@ -108,6 +191,24 @@ class Metrics:
     def record_auth_failure(self, auth_type: str) -> None:
         if self.enabled:
             self.auth_failures.labels(auth_type).inc()
+
+    def record_rate_limit(self, scope: str) -> None:
+        if self.enabled:
+            self.rate_limit_rejections.labels(
+                scope if scope in RATE_LIMIT_SCOPES else "other"
+            ).inc()
+
+    def record_login_protection(self, event_type: str) -> None:
+        if self.enabled:
+            self.login_protection_events.labels(
+                event_type if event_type in LOGIN_PROTECTION_EVENTS else "other"
+            ).inc()
+
+    def record_security_notification(self, outcome: str) -> None:
+        if self.enabled:
+            self.security_notifications.labels(
+                outcome if outcome in SECURITY_NOTIFICATION_OUTCOMES else "other"
+            ).inc()
 
     def record_session_event(self, event_type: str) -> None:
         if self.enabled:

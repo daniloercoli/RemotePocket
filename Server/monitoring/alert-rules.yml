@@ -30,12 +30,45 @@ groups:
         annotations:
           summary: MyDesk health checks are failing
       - alert: MyDeskAuthFailureSpike
-        expr: sum(rate(auth_failures_total{job="mydesk"}[5m])) > 5
-        for: 2m
+        expr: sum(increase(auth_failures_total{job="mydesk"}[10m])) >= 10
+        for: 1m
         labels:
           severity: warning
         annotations:
-          summary: MyDesk authentication failures exceed five per second
+          summary: MyDesk rejected at least ten authentications in ten minutes
+      - alert: MyDeskRateLimitSpike
+        expr: sum(increase(mydesk_rate_limit_rejections_total{job="mydesk"}[5m])) >= 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: MyDesk rejected at least ten requests or messages in five minutes
+      - alert: MyDeskLoginLockout
+        expr: sum(increase(mydesk_login_protection_events_total{job="mydesk",event_type=~"lock_username|lock_ip"}[15m])) >= 1
+        labels:
+          severity: warning
+        annotations:
+          summary: MyDesk applied a temporary login lockout
+      - alert: MyDeskDistributedLoginAttack
+        expr: sum(increase(mydesk_login_protection_events_total{job="mydesk",event_type="distributed"}[10m])) >= 1
+        labels:
+          severity: critical
+        annotations:
+          summary: MyDesk detected failed logins from multiple network sources
+      - alert: MyDeskSecurityNotificationUnavailable
+        expr: sum(increase(mydesk_security_notifications_total{job="mydesk",outcome=~"unavailable|full"}[10m])) >= 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: MyDesk could not queue a security notification
+      - alert: MyDeskLoginVerificationSaturated
+        expr: sum(increase(mydesk_login_protection_events_total{job="mydesk",event_type="saturated"}[5m])) >= 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: MyDesk exhausted concurrent password verification capacity
       - alert: MyDeskWebSocketDisconnectSpike
         expr: sum(rate(websocket_disconnects_total{job="mydesk"}[5m])) > 10
         for: 5m

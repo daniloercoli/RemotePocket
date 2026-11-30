@@ -16,3 +16,95 @@ tests:
               severity: critical
             exp_annotations:
               summary: MyDesk HTTP error rate exceeds 5%
+  - interval: 1m
+    input_series:
+      - series: 'auth_failures_total{job="mydesk",auth_type="device_password"}'
+        values: '0+3x10'
+      - series: 'mydesk_rate_limit_rejections_total{job="mydesk",scope="ws-upgrade"}'
+        values: '0+3x10'
+      - series: 'mydesk_login_protection_events_total{job="mydesk",event_type="lock_username"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1'
+      - series: 'mydesk_login_protection_events_total{job="mydesk",event_type="distributed"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1'
+      - series: 'mydesk_login_protection_events_total{job="mydesk",event_type="saturated"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1'
+      - series: 'mydesk_security_notifications_total{job="mydesk",outcome="full"}'
+        values: '0 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MyDeskAuthFailureSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: MyDesk rejected at least ten authentications in ten minutes
+      - eval_time: 6m
+        alertname: MyDeskRateLimitSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: MyDesk rejected at least ten requests or messages in five minutes
+      - eval_time: 3m
+        alertname: MyDeskLoginLockout
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: MyDesk applied a temporary login lockout
+      - eval_time: 3m
+        alertname: MyDeskDistributedLoginAttack
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: MyDesk detected failed logins from multiple network sources
+      - eval_time: 3m
+        alertname: MyDeskSecurityNotificationUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: MyDesk could not queue a security notification
+      - eval_time: 3m
+        alertname: MyDeskLoginVerificationSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: MyDesk exhausted concurrent password verification capacity
+  - interval: 1m
+    input_series:
+      - series: 'auth_failures_total{job="mydesk",auth_type="http"}'
+        values: '0+1x10'
+      - series: 'mydesk_rate_limit_rejections_total{job="mydesk",scope="login"}'
+        values: '0+1x10'
+      - series: 'mydesk_login_protection_events_total{job="mydesk",event_type="lock_ip"}'
+        values: '0+0x10'
+      - series: 'mydesk_login_protection_events_total{job="mydesk",event_type="invalid"}'
+        values: '0+100x10'
+      - series: 'mydesk_login_protection_events_total{job="other",event_type="distributed"}'
+        values: '0+100x10'
+      - series: 'mydesk_login_protection_events_total{job="other",event_type="saturated"}'
+        values: '0+100x10'
+      - series: 'mydesk_security_notifications_total{job="mydesk",outcome="queued"}'
+        values: '0+100x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: MyDeskAuthFailureSpike
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MyDeskRateLimitSpike
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MyDeskLoginLockout
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MyDeskDistributedLoginAttack
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MyDeskSecurityNotificationUnavailable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: MyDeskLoginVerificationSaturated
+        exp_alerts: []

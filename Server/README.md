@@ -85,6 +85,11 @@ Origins include the scheme and port, with no path or trailing slash. This settin
 
 ## Configuration
 
+For failed-login windows, IP blocks, distributed attack detection, security email
+recipients and upgrade behavior, see [login protection](docs/login-protection.md).
+The production proxy also applies [request and connection limits](docs/edge-protection.md)
+before the application. See [monitoring](docs/alert-rules.md) for notification setup.
+
 Settings use the `MYDESK_` prefix and are read from the environment or `.env` in the working directory. See [.env.example](.env.example) for common settings and [app/config.py](app/config.py) for the full list. Restart the server after changing them.
 
 | Setting | Default | Purpose |

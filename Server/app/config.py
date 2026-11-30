@@ -6,7 +6,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, model_validator
+from pydantic import EmailStr, Field, TypeAdapter, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -27,6 +27,20 @@ class Settings(BaseSettings):
     refresh_token_ttl_days: int = Field(default=30, ge=1, le=30)
     max_login_attempts: int = Field(default=5, ge=1, le=10)
     lockout_duration_minutes: int = Field(default=15, ge=5, le=60)
+    login_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_ip_max_failures: int = Field(default=20, ge=1, le=1000)
+    login_ip_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_ip_lock_minutes: int = Field(default=15, ge=1, le=1440)
+    login_distributed_max_failures: int = Field(default=100, ge=1, le=100000)
+    login_distributed_min_usernames: int = Field(default=10, ge=1, le=10000)
+    login_distributed_min_ips: int = Field(default=5, ge=1, le=10000)
+    login_distributed_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_distributed_cooldown_minutes: int = Field(default=15, ge=1, le=1440)
+    login_attempt_retention_hours: int = Field(default=24, ge=1, le=168)
+    login_max_concurrent_verifications: int = Field(default=4, ge=1, le=16)
+    security_alert_recipients: str = ""
+    security_notify_owner: bool = True
+    security_alerts_per_hour: int = Field(default=10, ge=1, le=1000)
     min_password_length: int = Field(default=8, ge=8, le=128)
     require_password_uppercase: bool = True
     require_password_lowercase: bool = True
@@ -112,6 +126,24 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self):
+        if (
+            max(
+                self.login_window_minutes,
+                self.login_ip_window_minutes,
+                self.login_distributed_window_minutes,
+            )
+            > self.login_attempt_retention_hours * 60
+        ):
+            raise ValueError(
+                "Login observation windows must fit inside attempt retention"
+            )
+        recipients = self.security_alert_recipients_list
+        if len(recipients) > 10:
+            raise ValueError("Configure at most 10 security alert recipients")
+        if self.email_outbox_limit < len(recipients) + int(self.security_notify_owner):
+            raise ValueError("Email outbox must fit one security alert recipient batch")
+        for recipient in recipients:
+            TypeAdapter(EmailStr).validate_python(recipient)
         if len(self.secret_key.strip()) < 32 or self.secret_key.strip().startswith(
             "dev-secret"
         ):
@@ -225,6 +257,16 @@ class Settings(BaseSettings):
     @property
     def email_available(self) -> bool:
         return bool(self.encryption_key and self.smtp_host and self.smtp_from)
+
+    @property
+    def security_alert_recipients_list(self) -> list[str]:
+        return list(
+            dict.fromkeys(
+                value.strip().lower()
+                for value in self.security_alert_recipients.split(",")
+                if value.strip()
+            )
+        )
 
     @property
     def is_dev(self) -> bool:

@@ -10,18 +10,18 @@ from email_validator import validate_email
 from sqlalchemy import delete, select, update
 
 from app.audit import write_audit
-from app.auth_service import AuthService, AuthenticationError
+from app.auth_service import AuthenticationError, AuthService
 from app.models import (
     EmailVerification,
     MfaChallenge,
     MfaSetup,
-    RecoveryCode,
-    PasswordResetToken,
     PasswordHistory,
+    PasswordResetToken,
+    RecoveryCode,
     User,
 )
-from app.security import hash_password, hash_secret, verify_password
 from app.password_policy import validate_password
+from app.security import hash_password, hash_secret, verify_password
 from app.timeutils import naive_utc, utc_now
 
 
@@ -131,13 +131,23 @@ class AccountService(AuthService):
         user = self._lock_user(user.id)
         if not user.is_active or self._check_lockout(user):
             raise AuthenticationError("Account non disponibile")
+        password_valid = False
         try:
-            if not verify_password(password, user.password_hash):
+            with self.verification_gate.acquire(self.metrics):
+                password_valid = verify_password(password, user.password_hash)
+            if not password_valid:
                 raise AuthenticationError("Credenziali non valide")
             if user.totp_secret:
                 self.factor(user, code, recovery_code)
         except AuthenticationError:
-            self._record_login_attempt(user, user.username, None, None, False)
+            self._record_login_attempt(
+                user,
+                user.username,
+                None,
+                None,
+                False,
+                password_failure=not password_valid,
+            )
             write_audit(self.db, "account_confirmation_failed", owner_id=user.id)
             raise
         return user
@@ -243,6 +253,7 @@ class AccountService(AuthService):
                 info.get("ip_address"),
                 info.get("user_agent"),
                 False,
+                password_failure=False,
             )
             write_audit(self.db, "mfa_failed", owner_id=user.id)
             raise

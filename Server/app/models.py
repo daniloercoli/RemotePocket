@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, false, func, true
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
 
@@ -205,7 +205,7 @@ class PasswordHistory(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-    user: Mapped["User"] = relationship("User", back_populates="password_history")
+    user: Mapped[User] = relationship("User", back_populates="password_history")
 
 
 class LoginAttempt(Base):
@@ -229,6 +229,58 @@ class LoginAttempt(Base):
 class BootstrapLock(Base):
     __tablename__ = "bootstrap_lock"
     id: Mapped[int] = mapped_column(primary_key=True)
+
+
+class LoginProtectionBudget(Base):
+    __tablename__ = "login_protection_budgets"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12))
+    failed_count: Mapped[int] = mapped_column(default=0)
+    window_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class LoginProtectionAttempt(Base):
+    __tablename__ = "login_protection_attempts"
+    __table_args__ = (
+        Index(
+            "ix_login_protection_ip_outcome_time", "ip_address", "outcome", "created_at"
+        ),
+        Index("ix_login_protection_outcome_time", "outcome", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username_key: Mapped[str] = mapped_column(String(64))
+    ip_address: Mapped[str | None] = mapped_column(String(45))
+    outcome: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class LoginProtectionState(Base):
+    __tablename__ = "login_protection_state"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    last_distributed_alert_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    alert_window_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    alerts_queued: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class LoginProtectionAlert(Base):
+    __tablename__ = "login_protection_alerts"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    owner_id: Mapped[str | None] = mapped_column(String(64))
+    ip_address: Mapped[str | None] = mapped_column(String(45))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    processed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
 
 
 class EmailVerification(Base):
