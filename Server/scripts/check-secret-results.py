@@ -15,6 +15,11 @@ for filename in sys.argv[1:]:
                     and path == "Server/docs/SECRET_MANAGEMENT.md"
                     and finding.get("DetectorName") == "Postgres"):
                 continue
+            # Public alert name declared in Server/monitoring/alert-rules.yml.
+            if (finding.get("Raw") == "MyDeskLoginVerificationSaturated"
+                    and path.removeprefix("/src/") == "Server/docs/alert-rules.md"
+                    and finding.get("DetectorName") == "Box"):
+                continue
             count += 1
             print(f"Secret candidate: {finding.get('DetectorName')} at {path}:{source.get('line', '?')}")
 print(f"Unexpected secret candidates: {count}")
