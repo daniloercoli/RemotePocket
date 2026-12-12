@@ -21,6 +21,7 @@
         <nav class="primary-navigation" aria-label="Main navigation">
           <a href="index.html">Home</a>
           <a href="use-cases.html" aria-current="page">Use cases</a>
+          <a href="security.html">Security</a>
           <a href="index.html#open-source">Open source</a>
           <a href="index.html#contact">Contact</a>
           <button class="app-link" type="button" disabled aria-describedby="service-availability">Sign in · soon</button>
@@ -40,8 +41,8 @@
               <p class="eyebrow">Use cases · It started with my family</p>
               <h1 id="story-title">Why I built<br><span>RemotePocket.</span></h1>
               <p class="story-lead">I wanted to help my elderly parents manage and configure their phones, even when I wasn't there.</p>
-              <p>I didn't want them to have to open an app, read out a code or approve a connection every time they needed help. Getting access shouldn't be another task for them to work through.</p>
-              <p>The idea is simple: set it up together once, with their permission, then connect from my browser when they need a hand. I can see the screen and make changes directly, instead of trying to explain every tap over the phone.</p>
+              <p>I wanted to set up and approve my browser together with them, then help again without asking them to approve that same browser for every session.</p>
+              <p>After setup and browser approval, I can see the screen and make changes directly when they need a hand, instead of trying to explain every tap over the phone.</p>
             </div>
             <aside class="story-aside" aria-labelledby="everyday-title">
               <h2 id="everyday-title">Small things that make a difference</h2>
@@ -55,10 +56,11 @@
             </aside>
           </div>
           <div class="setup-note">
-            <h2>Set up once. No new access approval for each session.</h2>
-            <p>Set up RemotePocket together with the person using the phone and allow the access the app asks for. When help is needed, copy a message from the web app and send it by SMS or Telegram. The phone connects by itself. Enter the password you chose for remote support into the web app, and you can start helping.</p>
-            <p>RemotePocket is designed to save battery between support sessions: it waits for your message and connects when needed. If you use it often, you can choose to keep it connected. <a href="index.html#on-demand">See how to connect with a message.</a></p>
-            <p>The phone needs internet access, must be unlocked and must have RemotePocket ready to use. If Android closes the app or the phone locks, the person holding it may need to help. They can pause RemotePocket or unlink the phone from your account at any time.</p>
+            <h2>Approve each browser once. Keep helping from it.</h2>
+            <p>During setup, save the phone’s fingerprint in the browser after checking it in the Android app. Compare the browser’s fingerprint on both screens and approve it locally on Android. Each new browser needs its own approval; later sessions from that browser use the device password without a new confirmation.</p>
+            <p>When help is needed, send the activation message prepared by the web app via SMS or Telegram. The phone waits between sessions to save battery, or you can choose to keep it connected. <a href="index.html#on-demand">See how to connect with a message.</a></p>
+            <p>If a browser loses its local identity, associate and approve it again on the phone. Recovering the account does not restore that browser approval.</p>
+            <p>The phone needs internet access, must be unlocked and must have RemotePocket ready to use. If Android closes the app or the phone locks, the person holding it may need to help. They can pause RemotePocket or remove its local configuration at any time.</p>
           </div>
         </div>
       </section>
@@ -186,6 +188,13 @@
         </div>
       </section>
 
+      <section class="security-section" aria-labelledby="case-security-title">
+        <div class="wrap security-grid">
+          <div class="section-intro"><p class="eyebrow">End-to-end encryption</p><h2 id="case-security-title">Screen and controls<br>between the endpoints.</h2><a class="text-link" href="security.html">Read about security and setup <span aria-hidden="true">→</span></a></div>
+          <div class="security-details"><article class="security-card"><h3>Encrypted screen and controls</h3><p>Images and commands use an encrypted connection between your browser and Android. The server sets up the connection, authorizes sessions and stores account, device and activity information.</p></article></div>
+        </div>
+      </section>
+
       <section class="contact-section" id="contact" aria-labelledby="use-contact-title">
         <div class="wrap contact-grid">
           <div>
@@ -205,6 +214,7 @@
       <div class="wrap footer-inner">
         <a class="brand footer-brand" href="index.html">RemotePocket</a>
         <p>Use it on devices you own or have permission to manage.</p>
+        <a href="security.html">Security</a>
         <a href="license.txt">GPL-3.0-or-later</a>
       </div>
     </footer>

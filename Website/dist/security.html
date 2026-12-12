@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Remote support with end-to-end encryption between your browser and Android. Protected screen images and controls, approved browsers and control on the phone.">
+    <meta name="theme-color" content="#f3f8ff">
+    <title>End-to-end encryption and security — RemotePocket</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23275fc4'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='31' font-weight='700' letter-spacing='-2' fill='%23ffffff'%3ERP%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="styles.css">
+    <link rel="alternate" hreflang="en" href="security.html">
+    <link rel="alternate" hreflang="it" href="it/security.html">
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="index.html" aria-label="RemotePocket home"><span class="brand-mark" aria-hidden="true">rp</span><span>RemotePocket</span></a>
+        <nav class="primary-navigation" aria-label="Main navigation">
+          <a href="use-cases.html">Use cases</a>
+          <a href="security.html" aria-current="page">Security</a>
+          <a href="index.html#how-it-works">Get started</a>
+          <a href="index.html#contact">Contact</a>
+          <button class="app-link" type="button" disabled aria-describedby="service-availability">Sign in · soon</button>
+        </nav>
+        <nav class="language-switch" aria-label="Language">
+          <a href="security.html" lang="en" hreflang="en" aria-label="English" title="English" aria-current="true"><span aria-hidden="true"><svg viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="48" fill="#00247d"/><path d="M0 0L64 48M64 0L0 48" stroke="#fff" stroke-width="8"/><path d="M0 0L64 48M64 0L0 48" stroke="#cf142b" stroke-width="4"/><path d="M32 0v48M0 24h64" stroke="#fff" stroke-width="8"/><path d="M32 0v48M0 24h64" stroke="#cf142b" stroke-width="4"/></svg></span> EN</a>
+          <a href="it/security.html" lang="it" hreflang="it" aria-label="Italiano" title="Italiano"><span aria-hidden="true"><svg viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="48" fill="#fff"/><rect width="21.33" height="48" fill="#008c45"/><rect x="42.67" width="21.33" height="48" fill="#cd212a"/></svg></span> IT</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      <section class="story-section" aria-labelledby="security-title">
+        <div class="wrap story-grid">
+          <div class="story-copy">
+            <p class="eyebrow">Security · End-to-end encryption</p>
+            <h1 id="security-title">Encrypted from browser<br><span>to phone.</span></h1>
+            <p class="story-lead">End-to-end encryption (E2EE) protects screen images and remote-control commands between your browser and the Android app.</p>
+            <p>Help someone who needs a hand through a protected connection, using a browser their phone recognises.</p>
+          </div>
+          <aside class="story-aside security-status" aria-labelledby="control-title">
+            <span class="status-label">Access approved by you</span>
+            <h2 id="control-title">Control stays on the phone</h2>
+            <p>Every new browser needs approval on the Android device. The person using the phone can pause support or revoke browser access.</p>
+            <p class="case-source" id="service-availability">Public service coming soon. Registration and sign-in will be available at launch.</p>
+          </aside>
+        </div>
+      </section>
+      <section class="service-section" aria-labelledby="coverage-title">
+        <div class="wrap">
+          <div class="service-intro"><p class="eyebrow">What E2EE covers</p><h2 id="coverage-title">Your screen.<br>Your actions.</h2><p>Images and controls travel in an authenticated, encrypted channel between the approved browser and the phone.</p></div>
+          <div class="service-features">
+            <article class="feature-item"><span class="feature-number" aria-hidden="true">01</span><h3>Screen images</h3><p>Screenshots are encrypted in transit between the Android app and your browser.</p></article>
+            <article class="feature-item"><span class="feature-number" aria-hidden="true">02</span><h3>Remote controls</h3><p>Taps, swipes, navigation actions and text input use the same protected channel.</p></article>
+            <article class="feature-item"><span class="feature-number" aria-hidden="true">03</span><h3>Verified identities</h3><p>The browser checks the phone’s identity. Android accepts a new browser only after local approval.</p></article>
+          </div>
+        </div>
+      </section>
+      <section class="how-section" id="identity-check" aria-labelledby="identity-title">
+        <div class="wrap">
+          <div class="how-grid">
+            <div class="section-intro"><p class="eyebrow">First association</p><h2 id="identity-title">Verify once.<br>Recognise each other.</h2><p>Prepare the phone together with the person using it. Once approved, your browser will be ready for the next time they need help.</p></div>
+            <ol class="steps">
+              <li><span class="step-number" aria-hidden="true">01</span><div><h3>Pair the phone</h3><p>Install the Android app, pair it with the account and enable the permissions needed for support.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">02</span><div><h3>Recognise the phone</h3><p>Check the security fingerprint shown in the Android app and save it in your browser. This lets your browser recognise the device you connect to.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">03</span><div><h3>Approve the new browser</h3><p>Start a session with the device password. Compare the browser fingerprint on both screens and approve it from the phone.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">04</span><div><h3>Connect again when needed</h3><p>Sessions from that approved browser need no repeat identity approval. A new browser or cleared browser data requires a new association.</p></div></li>
+            </ol>
+          </div>
+          <div class="setup-note"><h3>Ready when help is needed</h3><p>An SMS or Telegram message can wake the connection. Access still requires an approved browser and the device password.</p><p><a href="index.html#on-demand">How message activation works</a></p></div>
+        </div>
+      </section>
+      <section class="security-section" aria-labelledby="server-title">
+        <div class="wrap security-grid">
+          <div class="section-intro"><p class="eyebrow">Your privacy</p><h2 id="server-title">The service connects.<br>Encryption protects.</h2></div>
+          <div class="security-details">
+            <article class="security-card"><h3>A connection between your devices</h3><p>RemotePocket manages access and helps your browser and phone establish the connection.</p></article>
+            <article class="security-card"><h3>Encrypted along the way</h3><p>Screen images and controls stay encrypted even when the connection needs to pass through a relay server.</p></article>
+            <article class="security-card"><h3>Data that keeps the service running</h3><p>The service manages accounts, paired devices and activity history, separately from the protected contents of your session.</p></article>
+          </div>
+        </div>
+      </section>
+      <section class="next-section security-next" aria-labelledby="discover-title">
+        <div class="wrap">
+          <div class="next-intro"><p class="eyebrow">Everyday remote support</p><h2 id="discover-title">Close, even from a distance.</h2><p>Help a family member, set up an app or manage a device. See how RemotePocket can make remote support easier.</p></div>
+          <div class="cta-actions"><a class="button button-secondary" href="use-cases.html">Explore the use cases <span aria-hidden="true">→</span></a></div>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <a class="brand footer-brand" href="index.html">RemotePocket</a>
+        <p>Use it on devices you own or have permission to manage.</p>
+        <a href="license.txt">GPL-3.0-or-later</a>
+      </div>
+    </footer>
+  </body>
+</html>

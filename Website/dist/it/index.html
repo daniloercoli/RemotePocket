@@ -20,6 +20,7 @@
         </a>
         <nav class="primary-navigation" aria-label="Navigazione principale">
           <a href="use-cases.html">Casi d’uso</a>
+          <a href="security.html">Sicurezza</a>
           <a href="#open-source">Open source</a>
           <a href="#how-it-works">Come iniziare</a>
           <a href="#contact">Contatti</a>
@@ -38,7 +39,7 @@
             <div>
               <h1 id="hero-title">Assistenza remota.<br><span>Gratis. Semplice. Tuo.</span></h1>
               <p class="hero-description">Aiuta i tuoi genitori con il telefono Android dal browser. Il nostro servizio gratuito sarà presto disponibile. Puoi già scaricare il codice sorgente e usare un tuo server RemotePocket.</p>
-              <p class="origin-note">Ho creato RemotePocket per aiutare i miei genitori senza chiedere loro di autorizzare ogni collegamento, dopo averlo configurato insieme.</p>
+              <p class="origin-note">Ho creato RemotePocket per aiutare i miei genitori da un browser autorizzato insieme, senza chiedere loro di approvare di nuovo quel browser a ogni sessione.</p>
               <div class="hero-actions">
                 <button class="button button-primary" type="button" disabled aria-describedby="service-availability">Disponibile presto</button>
                 <a class="button button-secondary" href="https://github.com/daniloercoli/RemotePocket">Codice su GitHub <span aria-hidden="true">↗</span></a>
@@ -49,8 +50,8 @@
               <h2 id="connection-title" class="eyebrow">Come ti colleghi</h2>
               <ol class="connection-list">
                 <li><span class="connection-number" aria-hidden="true">01</span><div><h3>Il tuo browser</h3><p>Vedi lo schermo. Invia un tocco.</p></div></li>
-                <li><span class="connection-number" aria-hidden="true">02</span><div><h3>Il server RemotePocket</h3><p>Il nostro servizio o la tua installazione.</p></div></li>
-                <li><span class="connection-number" aria-hidden="true">03</span><div><h3>Il tuo dispositivo Android</h3><p>Associalo una volta. Abilita l’accesso remoto.</p></div></li>
+                <li><span class="connection-number" aria-hidden="true">02</span><div><h3>Il server RemotePocket</h3><p>Autorizza le sessioni e coordina il collegamento.</p></div></li>
+                <li><span class="connection-number" aria-hidden="true">03</span><div><h3>Il tuo dispositivo Android</h3><p>Approva il browser. Mantiene il controllo.</p></div></li>
               </ol>
               <p class="connection-note"><a href="#on-demand">Attivalo con un SMS o un messaggio Telegram</a> quando serve. Chi usa il telefono può mettere in pausa il controllo dall’app Android.</p>
             </aside>
@@ -68,7 +69,7 @@
           <div class="service-features">
               <article class="feature-item"><span class="feature-number" aria-hidden="true">01</span><h3>Crea il tuo account</h3><p>Registrazione e accesso saranno disponibili nell’app web al lancio.</p></article>
               <article class="feature-item"><span class="feature-number" aria-hidden="true">02</span><h3>Associa il telefono</h3><p>Installa il software Android e usa un codice del tuo account.</p></article>
-              <article class="feature-item"><span class="feature-number" aria-hidden="true">03</span><h3>Aiuta dal browser</h3><p>Apri una sessione con la password del dispositivo.</p></article>
+              <article class="feature-item"><span class="feature-number" aria-hidden="true">03</span><h3>Aiuta dal browser</h3><p>Approva ogni browser su Android, poi apri le sessioni con la password del dispositivo.</p></article>
           </div>
           <p class="launch-note">Stiamo preparando il servizio pubblico gratuito. Potrai creare il tuo account appena sarà disponibile.</p>
         </div>
@@ -80,12 +81,12 @@
             <div class="section-intro"><p class="eyebrow">Come iniziare</p><h2 id="how-title">Dal tuo account<br>alla prima sessione.</h2><p>Questi passaggi valgono per un’installazione sul tuo server e, al lancio, per il servizio pubblico. Usa l’app web sul computer e l’app Android sul telefono a cui vuoi dare assistenza.</p></div>
             <ol class="steps">
               <li><span class="step-number" aria-hidden="true">01</span><div><h3>Apri l’app web</h3><p>Crea il tuo account oppure accedi. Puoi aprire l’app direttamente da un link condiviso. Per recuperare la password, aggiungi e verifica il tuo indirizzo email.</p></div></li>
-              <li><span class="step-number" aria-hidden="true">02</span><div><h3>Prepara il telefono</h3><p>Installa l’app Android e collega il telefono al tuo account con il codice dell’app web. Scegli una password per l’assistenza e segui le indicazioni dell’app per dare i permessi necessari.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">02</span><div><h3>Prepara il telefono</h3><p>Installa l’app Android, associala con il codice dell’app web e scegli la password del dispositivo. Concedi i permessi richiesti. Nel browser salva l’impronta del telefono dopo averla verificata direttamente nell’app Android.</p></div></li>
               <li><span class="step-number" aria-hidden="true">03</span><div><h3>Invia un messaggio</h3><p>Nell’app web scegli “Attiva tramite SMS o Telegram”. Copia il messaggio e invialo al telefono che vuoi aiutare, via SMS oppure Telegram. Il telefono si collega da solo: chi lo usa non deve toccare il messaggio.</p></div></li>
-              <li><span class="step-number" aria-hidden="true">04</span><div><h3>Inizia ad aiutare</h3><p>Quando il telefono compare online, inserisci la sua password e apri una sessione. Vedi lo schermo, tocca, scorri e scrivi nei campi supportati.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">04</span><div><h3>Approva il browser e dai una mano</h3><p>Inserisci la password del dispositivo e apri una sessione. Per ogni nuovo browser, confronta la sua impronta sui due schermi e approvalo localmente su Android. Da quel browser autorizzato puoi vedere lo schermo, toccare, scorrere e scrivere.</p></div></li>
             </ol>
           </div>
-          <div class="setup-note"><h3>Si prepara insieme, una volta</h3><p>Chi usa il telefono deve dare il proprio consenso e autorizzare RemotePocket durante la preparazione. Poi non serve confermare ogni collegamento. Per vedere lo schermo servono Android 11 o successivo, internet e il telefono sbloccato.</p><p>Se Android chiude RemotePocket o il telefono si blocca, può servire l’aiuto di chi lo ha in mano. Alcune app possono impedire di vedere o controllare il loro contenuto.</p></div>
+          <div class="setup-note"><h3>Si prepara e si approva ogni browser insieme</h3><p>Chi usa il telefono concede i permessi iniziali e approva ogni nuovo browser dopo il confronto delle impronte. Le sessioni successive da quel browser autorizzato non richiedono una nuova conferma. Se il browser perde la propria identità locale, servono una nuova associazione e approvazione sul telefono.</p><p>Per vedere lo schermo servono Android 11 o successivo, internet e il telefono sbloccato. Se Android chiude RemotePocket o il telefono si blocca, può servire l’aiuto di chi lo ha in mano. Alcune app impediscono l’accesso ai loro contenuti.</p></div>
         </div>
       </section>
 
@@ -101,7 +102,7 @@
             <article class="feature-item"><span class="feature-number" aria-hidden="true">TELEGRAM</span><h3>Nella conversazione</h3><p>Invia lo stesso messaggio all’account Telegram usato sul telefono. Deve comparire una notifica con il testo del messaggio. Prima, nelle impostazioni, autorizza RemotePocket a leggere le notifiche.</p></article>
             <article class="feature-item"><span class="feature-number" aria-hidden="true">LO USI SPESSO?</span><h3>Puoi tenerlo collegato</h3><p>Attiva “Mantieni connessione al server” nell’app Android. Così puoi dare assistenza senza inviare un messaggio ogni volta.</p></article>
           </div>
-          <div class="setup-note"><h3>Per iniziare serve sempre la password</h3><p>RemotePocket prepara il messaggio e tu lo invii. Per vedere lo schermo e dare assistenza, inserisci nell’app web la password scelta per quel telefono in RemotePocket.</p><p>Il messaggio deve arrivare entro 10 minuti da quando lo crei. Quando il telefono lo riceve, hai 10 minuti per iniziare. Puoi poi restare collegato per tutta l’assistenza. Quando finisci, il collegamento si chiude dopo 5 minuti, a meno che tu non ricominci.</p><p>Il telefono deve avere internet e, per vedere lo schermo, deve essere sbloccato. Se lo vedi offline mentre aspetta un messaggio, è normale. Chi usa il telefono può mettere in pausa RemotePocket in qualsiasi momento: finché è in pausa, i messaggi non lo fanno collegare.</p></div>
+          <div class="setup-note"><h3>Servono la password e un browser autorizzato</h3><p>RemotePocket prepara il messaggio e tu lo invii. Il messaggio rende disponibile il telefono; non approva un nuovo browser. Per aprire la sessione inserisci la password del dispositivo e, se il browser è nuovo, completa l’approvazione locale su Android.</p><p>Il messaggio deve arrivare entro 10 minuti da quando lo crei. Quando il telefono lo riceve, hai 10 minuti per iniziare. Puoi poi restare collegato per tutta l’assistenza. Quando finisci, il collegamento si chiude dopo 5 minuti, a meno che tu non ricominci.</p><p>Il telefono deve avere internet e, per vedere lo schermo, deve essere sbloccato. Se lo vedi offline mentre aspetta un messaggio, è normale. Chi usa il telefono può mettere in pausa RemotePocket in qualsiasi momento: finché è in pausa, i messaggi non lo fanno collegare.</p></div>
         </div>
       </section>
 
@@ -129,11 +130,11 @@
 
       <section class="security-section" id="security" aria-labelledby="security-title">
         <div class="wrap security-grid">
-          <div class="section-intro"><p class="eyebrow">Come funzionano le connessioni</p><h2 id="security-title">Sai dove passa<br>la tua sessione.</h2></div>
+          <div class="section-intro"><p class="eyebrow">Cifratura end-to-end</p><h2 id="security-title">Tra il tuo browser<br>e il telefono.</h2><p>Dai assistenza da un browser che hai autorizzato, con immagini dello schermo e comandi cifrati.</p><a class="text-link" href="security.html">Come è protetto il collegamento <span aria-hidden="true">→</span></a></div>
           <div class="security-details">
-            <article class="security-card"><h3>Il server ti collega</h3><p>Le immagini dello schermo e i comandi passano attraverso il server RemotePocket, tra il browser e il telefono.</p></article>
-            <article class="security-card"><h3>Scegli chi gestisce il server</h3><p>Il servizio in hosting userà un server gestito da RemotePocket. Con un’installazione propria, scegli e gestisci tu il server.</p></article>
-            <article class="security-card"><h3>Account e attività</h3><p>Il server conserva account, dispositivi associati e cronologia delle attività per far funzionare il servizio. Con un’installazione propria, la gestione di questi dati è affidata a chi amministra il server.</p></article>
+            <article class="security-card"><h3>Schermo e comandi cifrati</h3><p>Immagini dello schermo e comandi viaggiano su un collegamento cifrato tra browser e Android.</p></article>
+            <article class="security-card"><h3>Un browser che approvi tu</h3><p>Verifica nel browser l’impronta del telefono, poi confronta l’impronta del browser e approvalo su Android. Ogni nuovo browser richiede la propria approvazione.</p></article>
+            <article class="security-card"><h3>Cosa gestisce il server</h3><p>Il server avvia i collegamenti, autorizza le sessioni e conserva le informazioni di account, dispositivi e attività. Immagini e comandi restano cifrati tra browser e telefono. Potrai usare il servizio in hosting al lancio o un server tuo.</p></article>
           </div>
         </div>
       </section>
@@ -160,6 +161,7 @@
       <div class="wrap footer-inner">
         <a class="brand footer-brand" href="index.html">RemotePocket</a>
         <p>Usalo sui tuoi dispositivi o su quelli che sei autorizzato a gestire.</p>
+        <a href="security.html">Sicurezza</a>
         <a href="../license.txt">GPL-3.0-or-later</a>
       </div>
     </footer>

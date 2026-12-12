@@ -16,20 +16,28 @@ Open [the local preview](http://127.0.0.1:8765/). The English pages are at `/` a
 
 Copy the contents of `dist/` to your static hosting provider or web server. Preserve its directory structure so that page, language and stylesheet links continue to work.
 
-This first public version is a standalone showcase for `remotepocket.ercoliconsulting.eu`. Service buttons are disabled and marked as coming soon in all four HTML pages. Active source-code links point to [the RemotePocket project on GitHub](https://github.com/daniloercoli/RemotePocket). Hosting these static files requires no RemotePocket backend, database or Android service.
+This public site is a standalone showcase for `remotepocket.ercoliconsulting.eu`.
+Its six HTML pages cover the product, use cases and security in both languages.
+Service buttons remain disabled and marked as coming soon. Source-code links
+point to [the public RemotePocket project](https://github.com/daniloercoli/RemotePocket).
+Hosting these static files requires no backend, database or Android service.
 
 Registration and sign-in will be enabled in a later release, once the application is deployed separately and ready for external use. At that point, update the buttons, availability notices and launch copy in both languages. Verify contact links before publishing.
 
-The [Italian post-quantum introduction](../docs/post-quantum-introduction.it.md)
-is source copy for a future public article. It describes a future direction, not
-an available security feature. The [E2EE plan](../docs/e2ee-plan.it.md) is the
-current priority; the [PQC roadmap](../docs/post-quantum-plan.it.md) is deferred
-until E2EE field validation. Publishing the article requires
-an English translation, HTML integration and link checks in both languages; the
-current static pages have not been changed to advertise post-quantum protection.
-E2EE laboratory results and the remaining physical-device release gate are in the
-[validation report (Italian)](../docs/e2ee-validation.it.md). Product pages remain
-unchanged until that gate is complete.
+The [English security page](dist/security.html) and its
+[Italian version](dist/it/security.html) present E2EE, browser approval and local
+control in product language. Test results, qualification status and protocol
+details belong in the developer documentation. The site does not announce a
+public-service launch.
+
+See the [validation report](../docs/e2ee-validation.it.md) for technical evidence.
+PQC remains deferred, with no public protection claim. The longer
+[Italian PQC introduction](../docs/post-quantum-introduction.it.md) is source copy
+for a possible future article, not part of this deployment.
+
+For deployment, copy only `dist/` into the verified RemotePocket document root,
+keep a rollback copy, then check HTTPS and file hashes in both languages. Static
+content updates do not require restarting nginx or deploying the backend.
 
 ## License
 

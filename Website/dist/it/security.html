@@ -1,0 +1,99 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="it">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Assistenza remota con cifratura end-to-end tra browser e Android. Schermate e comandi protetti, browser approvati e controllo sempre sul telefono.">
+    <meta name="theme-color" content="#f3f8ff">
+    <title>Cifratura end-to-end e sicurezza — RemotePocket</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23275fc4'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='31' font-weight='700' letter-spacing='-2' fill='%23ffffff'%3ERP%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="../styles.css">
+    <link rel="alternate" hreflang="en" href="../security.html">
+    <link rel="alternate" hreflang="it" href="security.html">
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Vai al contenuto</a>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="index.html" aria-label="Home di RemotePocket"><span class="brand-mark" aria-hidden="true">rp</span><span>RemotePocket</span></a>
+        <nav class="primary-navigation" aria-label="Navigazione principale">
+          <a href="use-cases.html">Casi d’uso</a>
+          <a href="security.html" aria-current="page">Sicurezza</a>
+          <a href="index.html#how-it-works">Come iniziare</a>
+          <a href="index.html#contact">Contatti</a>
+          <button class="app-link" type="button" disabled aria-describedby="service-availability">Accedi · presto</button>
+        </nav>
+        <nav class="language-switch" aria-label="Lingua">
+          <a href="../security.html" lang="en" hreflang="en" aria-label="English" title="English"><span aria-hidden="true"><svg viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="48" fill="#00247d"/><path d="M0 0L64 48M64 0L0 48" stroke="#fff" stroke-width="8"/><path d="M0 0L64 48M64 0L0 48" stroke="#cf142b" stroke-width="4"/><path d="M32 0v48M0 24h64" stroke="#fff" stroke-width="8"/><path d="M32 0v48M0 24h64" stroke="#cf142b" stroke-width="4"/></svg></span> EN</a>
+          <a href="security.html" lang="it" hreflang="it" aria-label="Italiano" title="Italiano" aria-current="true"><span aria-hidden="true"><svg viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="48" fill="#fff"/><rect width="21.33" height="48" fill="#008c45"/><rect x="42.67" width="21.33" height="48" fill="#cd212a"/></svg></span> IT</a>
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      <section class="story-section" aria-labelledby="security-title">
+        <div class="wrap story-grid">
+          <div class="story-copy">
+            <p class="eyebrow">Sicurezza · Cifratura end-to-end</p>
+            <h1 id="security-title">Cifratura da browser<br><span>a dispositivo.</span></h1>
+            <p class="story-lead">La cifratura end-to-end (E2EE) protegge le immagini dello schermo e i comandi di controllo remoto tra il browser e l’app Android.</p>
+            <p>Aiuta chi ne ha bisogno con una connessione protetta e un browser riconosciuto dal telefono.</p>
+          </div>
+          <aside class="story-aside security-status" aria-labelledby="control-title">
+            <span class="status-label">Accesso approvato da te</span>
+            <h2 id="control-title">Il controllo resta sul telefono</h2>
+            <p>Ogni nuovo browser richiede un’approvazione sul dispositivo Android. Chi usa il telefono può mettere in pausa l’assistenza o revocare l’accesso dei browser.</p>
+            <p class="case-source" id="service-availability">Servizio pubblico in arrivo. Registrazione e accesso saranno disponibili prossimamente.</p>
+          </aside>
+        </div>
+      </section>
+      <section class="service-section" aria-labelledby="coverage-title">
+        <div class="wrap">
+          <div class="service-intro"><p class="eyebrow">Che cosa copre l’E2EE</p><h2 id="coverage-title">Il tuo schermo.<br>Le tue azioni.</h2><p>Immagini e comandi viaggiano in un canale cifrato e autenticato tra il browser approvato e il telefono.</p></div>
+          <div class="service-features">
+            <article class="feature-item"><span class="feature-number" aria-hidden="true">01</span><h3>Immagini dello schermo</h3><p>Le schermate vengono cifrate durante il trasferimento tra l’app Android e il browser.</p></article>
+            <article class="feature-item"><span class="feature-number" aria-hidden="true">02</span><h3>Comandi remoti</h3><p>Tocchi, scorrimenti, pulsanti di navigazione e testo usano lo stesso canale protetto.</p></article>
+            <article class="feature-item"><span class="feature-number" aria-hidden="true">03</span><h3>Identità verificate</h3><p>Il browser verifica l’identità del telefono. Android accetta un nuovo browser solo dopo un’approvazione locale.</p></article>
+          </div>
+        </div>
+      </section>
+      <section class="how-section" id="identity-check" aria-labelledby="identity-title">
+        <div class="wrap">
+          <div class="how-grid">
+            <div class="section-intro"><p class="eyebrow">Prima associazione</p><h2 id="identity-title">Una verifica iniziale.<br>Per riconoscersi.</h2><p>Prepara il telefono insieme a chi lo usa. Una volta approvato il browser, potrai ritrovarlo pronto per l’assistenza successiva.</p></div>
+            <ol class="steps">
+              <li><span class="step-number" aria-hidden="true">01</span><div><h3>Associa il telefono</h3><p>Installa l’app Android, associa il dispositivo all’account e abilita i permessi necessari per l’assistenza.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">02</span><div><h3>Riconosci il telefono</h3><p>Confronta l’impronta di sicurezza mostrata nell’app Android e salvala nel browser: serve a riconoscere il dispositivo a cui ti colleghi.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">03</span><div><h3>Approva il nuovo browser</h3><p>Avvia la sessione con la password del dispositivo. Confronta l’impronta del browser sui due schermi e approvalo dal telefono.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">04</span><div><h3>Ricollegati quando serve</h3><p>Le sessioni da quel browser approvato non richiedono di ripetere la verifica. Un nuovo browser o la cancellazione dei suoi dati richiedono una nuova associazione.</p></div></li>
+            </ol>
+          </div>
+          <div class="setup-note"><h3>Pronto quando serve aiuto</h3><p>Un SMS o un messaggio Telegram può risvegliare la connessione. L’accesso resta riservato ai browser approvati e richiede la password del dispositivo.</p><p><a href="index.html#on-demand">Come funziona l’attivazione con un messaggio</a></p></div>
+        </div>
+      </section>
+      <section class="security-section" aria-labelledby="server-title">
+        <div class="wrap security-grid">
+          <div class="section-intro"><p class="eyebrow">La tua privacy</p><h2 id="server-title">Il servizio collega.<br>La cifratura protegge.</h2></div>
+          <div class="security-details">
+            <article class="security-card"><h3>Una connessione tra i tuoi dispositivi</h3><p>RemotePocket gestisce l’accesso e aiuta il browser e il telefono a stabilire la connessione.</p></article>
+            <article class="security-card"><h3>Contenuti cifrati lungo il percorso</h3><p>Schermate e comandi restano cifrati anche quando la connessione deve passare attraverso un server di inoltro.</p></article>
+            <article class="security-card"><h3>Dati per far funzionare il servizio</h3><p>Account, dispositivi associati e cronologia delle attività sono gestiti dal servizio, separatamente dai contenuti protetti della sessione.</p></article>
+          </div>
+        </div>
+      </section>
+      <section class="next-section security-next" aria-labelledby="discover-title">
+        <div class="wrap">
+          <div class="next-intro"><p class="eyebrow">Assistenza nella vita di tutti i giorni</p><h2 id="discover-title">Vicini, anche a distanza.</h2><p>Aiutare un familiare, configurare un’app o gestire un dispositivo: scopri come RemotePocket può semplificare l’assistenza.</p></div>
+          <div class="cta-actions"><a class="button button-secondary" href="use-cases.html">Scopri i casi d’uso <span aria-hidden="true">→</span></a></div>
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <a class="brand footer-brand" href="index.html">RemotePocket</a>
+        <p>Usalo sui tuoi dispositivi o su quelli che sei autorizzato a gestire.</p>
+        <a href="../license.txt">GPL-3.0-or-later</a>
+      </div>
+    </footer>
+  </body>
+</html>

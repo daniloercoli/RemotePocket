@@ -21,6 +21,7 @@
         <nav class="primary-navigation" aria-label="Navigazione principale">
           <a href="index.html">Home</a>
           <a href="use-cases.html" aria-current="page">Casi d’uso</a>
+          <a href="security.html">Sicurezza</a>
           <a href="index.html#open-source">Open source</a>
           <a href="index.html#contact">Contatti</a>
           <button class="app-link" type="button" disabled aria-describedby="service-availability">Accedi · presto</button>
@@ -40,8 +41,8 @@
               <p class="eyebrow">Casi d’uso · Tutto è iniziato in famiglia</p>
               <h1 id="story-title">Perché ho creato<br><span>RemotePocket.</span></h1>
               <p class="story-lead">Volevo aiutare i miei genitori a gestire e configurare il telefono, anche quando non ero lì con loro.</p>
-              <p>Non volevo che dovessero aprire un’app, leggermi un codice o autorizzare un collegamento ogni volta che avevano bisogno di aiuto. Darmi accesso non doveva diventare un’altra difficoltà da affrontare.</p>
-              <p>L’idea è semplice: configurarlo insieme una volta, con il loro consenso, e poi collegarmi dal browser quando serve una mano. Posso vedere lo schermo e fare direttamente le modifiche, senza dover spiegare ogni tocco per telefono.</p>
+              <p>Volevo configurare e autorizzare il mio browser insieme a loro, per poterli aiutare senza chiedere di approvare di nuovo quel browser a ogni sessione.</p>
+              <p>Dopo la preparazione e l’approvazione del browser, posso vedere lo schermo e fare direttamente le modifiche quando serve una mano, senza dover spiegare ogni tocco per telefono.</p>
             </div>
             <aside class="story-aside" aria-labelledby="everyday-title">
               <h2 id="everyday-title">Piccole cose che fanno la differenza</h2>
@@ -55,10 +56,11 @@
             </aside>
           </div>
           <div class="setup-note">
-            <h2>Si configura una volta. Non serve autorizzare ogni sessione.</h2>
-            <p>Prepara RemotePocket insieme a chi usa il telefono, dando i permessi richiesti dall’app. Quando serve aiuto, copi un messaggio dall’app web e lo invii via SMS o Telegram. Il telefono si collega da solo. Tu inserisci nell’app web la password scelta per l’assistenza e puoi iniziare.</p>
-            <p>RemotePocket è pensato per risparmiare batteria tra un’assistenza e l’altra: aspetta il tuo messaggio e si collega quando serve. Se lo usi spesso, puoi scegliere di tenerlo collegato. <a href="index.html#on-demand">Scopri come collegarti con un messaggio.</a></p>
-            <p>Il telefono deve avere internet, essere sbloccato e avere RemotePocket pronto all’uso. Se Android chiude l’app o il telefono si blocca, può servire l’aiuto di chi lo ha in mano. Chi usa il telefono può mettere in pausa RemotePocket o rimuovere il collegamento al tuo account in qualsiasi momento.</p>
+            <h2>Approva ogni browser una volta. Poi continua a usarlo.</h2>
+            <p>Durante la preparazione salva nel browser l’impronta del telefono, dopo averla verificata nell’app Android. Confronta l’impronta del browser sui due schermi e approvalo localmente su Android. Ogni nuovo browser richiede la propria approvazione; le sessioni successive da quel browser usano la password del dispositivo senza una nuova conferma.</p>
+            <p>Quando serve aiuto, invia via SMS o Telegram il messaggio di attivazione preparato dall’app web. Il telefono aspetta tra una sessione e l’altra per risparmiare batteria, oppure puoi scegliere di tenerlo collegato. <a href="index.html#on-demand">Scopri come collegarti con un messaggio.</a></p>
+            <p>Se il browser perde la propria identità locale, associalo e approvalo di nuovo sul telefono. Il recupero dell’account non ripristina quell’approvazione del browser.</p>
+            <p>Il telefono deve avere internet, essere sbloccato e avere RemotePocket pronto all’uso. Se Android chiude l’app o il telefono si blocca, può servire l’aiuto di chi lo ha in mano. Chi usa il telefono può mettere in pausa RemotePocket o rimuovere la configurazione locale in qualsiasi momento.</p>
           </div>
         </div>
       </section>
@@ -186,6 +188,13 @@
         </div>
       </section>
 
+      <section class="security-section" aria-labelledby="case-security-title">
+        <div class="wrap security-grid">
+          <div class="section-intro"><p class="eyebrow">Cifratura end-to-end</p><h2 id="case-security-title">Schermo e comandi<br>tra i due estremi.</h2><a class="text-link" href="security.html">Leggi come funzionano sicurezza e configurazione <span aria-hidden="true">→</span></a></div>
+          <div class="security-details"><article class="security-card"><h3>Schermo e comandi cifrati</h3><p>Immagini e comandi viaggiano su un collegamento cifrato tra browser e Android. Il server avvia il collegamento, autorizza le sessioni e conserva le informazioni di account, dispositivi e attività.</p></article></div>
+        </div>
+      </section>
+
       <section class="contact-section" id="contact" aria-labelledby="use-contact-title">
         <div class="wrap contact-grid">
           <div>
@@ -205,6 +214,7 @@
       <div class="wrap footer-inner">
         <a class="brand footer-brand" href="index.html">RemotePocket</a>
         <p>Usalo sui tuoi dispositivi o su quelli che sei autorizzato a gestire.</p>
+        <a href="security.html">Sicurezza</a>
         <a href="../license.txt">GPL-3.0-or-later</a>
       </div>
     </footer>

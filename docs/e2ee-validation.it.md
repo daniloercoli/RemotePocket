@@ -38,11 +38,11 @@ prestazionali. Il consenso iniziale era predisposto dalla fixture di test.
 - TURN è stato verificato su localhost con coturn 4.19.2 e credenziali REST
   temporanee. Non attesta firewall, certificati o raggiungibilità del futuro hosting.
 - I test di integrazione usano identità, account, certificati HTTPS e dati
-  temporanei. Non sono stati effettuati deploy o pubblicazioni del sito.
+  temporanei. Queste prove non comprendono un deploy del backend in produzione.
 - La distribuzione della console JavaScript rimane fidata, come descritto
   nella [guida E2EE](../Server/docs/e2ee.md#trust-boundary).
 
-## Gate prima della pubblicazione
+## Gate prima del rilascio del servizio
 
 Eseguire un pilota con un telefono fisico e una rete mobile, usando il flusso
 reale di confronto delle impronte e approvazione locale. Verificare anche nuovo
@@ -52,5 +52,7 @@ testi Unicode e recupero dopo cancellazione delle chiavi. Provare una sessione
 
 I target ripetibili sono nella [guida operativa](../Server/docs/e2ee.md#verification).
 Le evidenze locali complete sono conservate nella cartella ignorata `.e2ee-lab/`.
-Il sito pubblico potrà essere aggiornato quando questo gate sarà concluso,
-descrivendo soltanto le piattaforme e le proprietà effettivamente verificate.
+Il sito pubblico presenta le funzionalità con un taglio marketing. Esiti,
+limiti delle prove e attività di qualifica restano nella documentazione per
+sviluppatori. La pubblicazione del sito è distinta dal rilascio del servizio
+e non chiude il requisito di qualifica sul campo.

@@ -79,8 +79,9 @@ La qualifica include quattro livelli distinti:
 I test di laboratorio e in emulazione non sostituiscono il pilota fisico. Il
 rapporto finale di questa implementazione indica le prove eseguite e quelle
 ancora aperte: vedere gli [esiti della verifica](e2ee-validation.it.md).
-Non sono previste dichiarazioni pubblicitarie sul sito prima di completare il
-gate di rilascio.
+Il sito presenta le funzionalità con un taglio marketing; risultati delle
+prove e attività di qualifica restano nei documenti per sviluppatori.
+La pubblicazione del sito non costituisce rilascio del servizio.
 
 Per il pilota verificare almeno associazione e rifiuto di browser non approvati,
 revoca durante controllo, pausa, perdita rete e riconnessione, recupero dopo

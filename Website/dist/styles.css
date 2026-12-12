@@ -165,6 +165,9 @@ h2 { font-size: clamp(2rem, 3.2vw, 3rem); font-weight: 650; }
 .security-details { display: grid; gap: 1.8rem; }
 .security-card h3 { font-size: 1.3rem; letter-spacing: -.025em; }
 .security-card p { color: var(--muted); margin-top: .8rem; }
+.security-status .status-label { margin-bottom: 1.2rem; }
+.security-status p { color: var(--muted); margin-top: 1rem; }
+.security-next { background: var(--surface); border-top: 1px solid var(--line); }
 .cta-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin-top: 1.5rem; }
 
 @media (max-width: 62rem) {
