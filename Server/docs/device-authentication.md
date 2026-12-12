@@ -51,6 +51,10 @@ derived keys or proofs in browser storage.
 
 ## Security scope
 
+This password proof authorizes a session on the backend. The separate
+[E2EE protocol](e2ee.md) authenticates browser and Android identities and carries
+screen/input content over WebRTC; it does not derive its keys from this password.
+
 HTTPS/WSS is still necessary: challenge-response does not replace transport
 authentication or prevent an active attacker from relaying an exchange. Captured
 exchanges or stolen verifiers can support offline password guessing, so device

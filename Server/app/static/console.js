@@ -333,7 +333,8 @@ function connectConsoleWs() {
   ws.onmessage = (event) => {
     if (state.ws !== ws) return;
     if (event.data instanceof ArrayBuffer) {
-      handleBinaryMessage(event.data);
+      ws.close(4400, "e2ee_required");
+      clearSession("Contenuto non protetto ricevuto dal servizio. Sessioni chiuse.");
     } else {
       return handleWsMessage(JSON.parse(event.data));
     }
@@ -363,16 +364,22 @@ function handleWsMessage(message) {
       state.sessions.set(message.sessionId, {sessionId: message.sessionId, deviceId: message.deviceId,
         frameWidth: 0, frameHeight: 0, frameId: -1, lastFrameUrl: null, closing: false});
     }
+    const session = state.sessions.get(message.sessionId);
     selectSession(message.sessionId);
     updateUI("sessionOpened");
     const card = Array.from($("devices").children || []).find(node => node.dataset.id === message.deviceId);
-    if (card) card.querySelector("[data-error]").textContent = "Sessione aperta.";
-    log("Sessione aperta.");
+    if (card) card.querySelector("[data-error]").textContent = "Verifica end-to-end in corso. Se richiesto, confronta l’impronta del browser e approva nell’app Android.";
+    return beginSessionE2ee(session, message, pending);
+  } else if (message.type === "e2ee_signal") {
+    return state.sessions.get(message.sessionId)?.e2ee?.acceptSignal(message);
+  } else if (message.type === "heartbeat_ack") {
+    state.sessions.get(message.sessionId)?.e2ee?.acknowledgeLease(message.leaseSeconds);
   } else if (message.type === "session_end") {
     closeSession(message.sessionId);
     log(`Sessione chiusa: ${message.reason}`);
   } else if (message.type === "session_error" || message.type === "error_event") {
     forgetDeviceAuth(message.deviceId);
+    if (message.sessionId) closeSession(message.sessionId);
     const errorText = message.message || message.code || "Errore sessione";
     const card = Array.from($("devices").children || []).find(node => node.dataset.id === message.deviceId);
     if (card) card.querySelector("[data-error]").textContent = errorText;
@@ -380,7 +387,33 @@ function handleWsMessage(message) {
   }
 }
 
-function handleBinaryMessage(buffer) {
+async function beginSessionE2ee(session, settings, pending) {
+  const epoch = state.authEpoch, ws = state.ws;
+  const current = () => state.authEpoch === epoch && state.ws === ws && state.sessions.get(session.sessionId) === session;
+  const failed = message => {
+    if (!current()) return;
+    sendWs({type: "session_end", sessionId: session.sessionId, reason: "e2ee_failed"});
+    closeSession(session.sessionId);
+    const card = Array.from($("devices").children || []).find(node => node.dataset.id === session.deviceId);
+    if (card) card.querySelector("[data-error]").textContent = message;
+    log(message);
+  };
+  try {
+    if (!pending.e2eeIdentity || !pending.devicePin) throw new Error("Verifica l’impronta Android e autorizza nuovamente questo browser.");
+    session.e2ee = new RemotePocketE2EE.Session({sessionId: session.sessionId, deviceId: session.deviceId,
+      identity: pending.e2eeIdentity, devicePin: pending.devicePin, protocol: settings.protocol,
+      iceServers: settings.iceServers, iceTransportPolicy: settings.iceTransportPolicy, leaseSeconds: settings.leaseSeconds,
+      onSignal: message => current() && sendWs(message), onControl: message => current() && sendWs(message),
+      onFrame: packet => {if (current()) handleBinaryMessage(packet, session.sessionId);},
+      onReady: () => {if (current()) {showSession(); updateUI("sessionsChanged"); log("Sessione end-to-end verificata e pronta.");}},
+      onClose: failed});
+    await session.e2ee.start();
+  } catch (error) {failed(error.message);}
+}
+
+function handleBinaryMessage(buffer, authenticatedSessionId) {
+  // Screenshots are accepted only from the authenticated native DTLS channel.
+  if (!authenticatedSessionId) return;
   try {
     if (buffer.byteLength < 4) throw new Error("Missing frame header length");
     const view = new DataView(buffer);
@@ -392,13 +425,14 @@ function handleBinaryMessage(buffer) {
     const headerText = new TextDecoder("utf-8", { fatal: true }).decode(headerBytes);
     const header = JSON.parse(headerText);
     if (!header || header.type !== "screen_frame" || header.format !== "jpeg" ||
-        !Number.isInteger(header.width) || header.width <= 0 ||
-        !Number.isInteger(header.height) || header.height <= 0 ||
+        !Number.isInteger(header.width) || header.width <= 0 || header.width > 16384 ||
+        !Number.isInteger(header.height) || header.height <= 0 || header.height > 16384 ||
         !Number.isInteger(header.frameId) || header.frameId < 0) {
       throw new Error("Invalid screen frame header");
     }
     const session = state.sessions.get(header.sessionId);
-    if (!session || session.closing || header.frameId <= session.frameId) return;
+    if (!session || session.sessionId !== authenticatedSessionId || !session.e2ee?.ready ||
+        session.closing || header.frameId <= session.frameId) return;
 
     session.frameWidth = header.width;
     session.frameHeight = header.height;
@@ -422,6 +456,58 @@ async function refreshDevices() {
     if (epoch === state.authEpoch && state.token) renderDevices(data.devices);
   }
   finally { if (epoch === state.authEpoch) state.devicesLoading = false; }
+}
+
+function e2eeAccountId() {
+  try {
+    const encoded = state.token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const subject = JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "="))).sub;
+    if (typeof subject === "string" && subject) return subject;
+  } catch (_) { /* A verified account token is required before local trust is used. */ }
+  throw new Error("Accedi nuovamente per usare l’identità end-to-end del browser.");
+}
+
+async function loadDeviceTrust(deviceId, card) {
+  const epoch = state.authEpoch;
+  try {
+    if (typeof RemotePocketE2EE === "undefined") throw new Error("Protezione end-to-end non disponibile in questa console.");
+    const ownerId = e2eeAccountId();
+    const [identity, pin] = await Promise.all([
+      RemotePocketE2EE.identity(ownerId), RemotePocketE2EE.getPin(ownerId, deviceId),
+    ]);
+    if (epoch !== state.authEpoch || !state.token) return;
+    card.querySelector("[data-e2ee-browser]").textContent = RemotePocketE2EE.formatFingerprint(identity.browserId);
+    if (pin) {
+      if (!card.querySelector("[data-e2ee-pin]").value) card.querySelector("[data-e2ee-pin]").value = RemotePocketE2EE.formatFingerprint(pin);
+      card.querySelector("[data-e2ee-status]").textContent = "Impronta del telefono salvata. Alla prima apertura autorizza questo browser nell’app Android.";
+    }
+  } catch (error) {
+    if (epoch === state.authEpoch) card.querySelector("[data-e2ee-status]").textContent = error.message;
+  }
+}
+
+async function saveDeviceTrust(deviceId, card) {
+  const epoch = state.authEpoch;
+  const ownerId = e2eeAccountId();
+  const pin = RemotePocketE2EE.normalizeFingerprint(card.querySelector("[data-e2ee-pin]").value);
+  const previous = await RemotePocketE2EE.getPin(ownerId, deviceId);
+  if (epoch !== state.authEpoch || !state.token) return;
+  if (previous && previous !== pin) {
+    const approved = globalThis.RemotePocketUI?.confirmAction
+      ? await globalThis.RemotePocketUI.confirmAction("Sostituire l’identità del telefono?", "Verifica la nuova impronta direttamente nell’app Android. Le sessioni di questo dispositivo saranno chiuse.", "Sostituisci impronta")
+      : confirm("Hai verificato la nuova impronta direttamente nell’app Android? Le sessioni saranno chiuse.");
+    if (!approved || epoch !== state.authEpoch) return;
+    for (const session of [...state.sessions.values()]) {
+      if (session.deviceId === deviceId) {
+        sendWs({type: "session_end", sessionId: session.sessionId, reason: "identity_changed"});
+        closeSession(session.sessionId);
+      }
+    }
+  }
+  await RemotePocketE2EE.pinDevice(ownerId, deviceId, pin);
+  if (epoch !== state.authEpoch) return;
+  card.querySelector("[data-e2ee-pin]").value = RemotePocketE2EE.formatFingerprint(pin);
+  card.querySelector("[data-e2ee-status]").textContent = "Impronta del telefono verificata e salvata in questo browser.";
 }
 
 function renderDevices(devices) {
@@ -454,8 +540,17 @@ function renderDevices(devices) {
           <label>Nome del dispositivo<input data-name="${escapeHtml(device.id)}" maxlength="200" /></label>
           <div class="row"><button data-rename="${escapeHtml(device.id)}">Salva nome</button><button class="danger" data-revoke="${escapeHtml(device.id)}">Revoca dispositivo</button></div>
           <pre></pre>
+        </details>
+        <details data-e2ee-panel><summary>Autorizzazione end-to-end di questo browser</summary>
+          <p>Apri la sezione sicurezza nell’app Android e confronta l’impronta del telefono. Usa un canale fidato: non copiarla da un messaggio del server.</p>
+          <label>Impronta mostrata dal telefono<input data-e2ee-pin autocomplete="off" spellcheck="false" maxlength="95" placeholder="Impronta del telefono (64 caratteri)" /></label>
+          <button data-e2ee-save="${escapeHtml(device.id)}">Salva l’impronta verificata</button>
+          <p>Impronta di questo browser: <output data-e2ee-browser>Non ancora inizializzata</output></p>
+          <p>Apri una sessione con la password dispositivo. Se questo browser non è ancora autorizzato, confronta questa impronta con la richiesta sull’app Android e approva soltanto se corrispondono.</p>
+          <p data-e2ee-status role="status">Verifica l’impronta del telefono prima di aprire una sessione.</p>
         </details><p data-error role="status"></p>`;
       item.querySelector("[data-name]").value = device.name;
+      loadDeviceTrust(device.id, item);
     }
     item.querySelector("h3").textContent = device.name;
     item.querySelector(".status").textContent = ({online: "Online", offline: "Offline", in_session: "In sessione", revoked: "Revocato"})[device.status] || "Sconosciuto";
@@ -463,6 +558,7 @@ function renderDevices(devices) {
     item.querySelector("[data-start]").disabled = device.status !== "online" || state.pendingDevices.has(device.id) || Array.from(state.sessions.values()).some(session => session.deviceId === device.id);
     item.querySelector("[data-revoke]").disabled = !!device.revoked_at;
     item.querySelector("[data-rename]").disabled = !!device.revoked_at;
+    item.querySelector("[data-e2ee-save]").disabled = !!device.revoked_at;
     item.querySelector("[data-mode]").textContent = device.connection_mode === "on_demand"
       ? "Attivazione su richiesta · la raggiungibilità è verificata solo al collegamento."
       : "Connessione continua";
@@ -540,12 +636,15 @@ function escapeHtml(value) {
 }
 
 function sendWs(message) {
+  const session = state.sessions.get(message.sessionId);
+  if (message.type.startsWith("input_")) {
+    if (!session || session.closing || session.sessionId !== state.activeSessionId || !session.e2ee?.ready) return;
+    return session.e2ee.sendInput(message);
+  }
   if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
     log("WebSocket console non connessa.");
     return;
   }
-  const session = state.sessions.get(message.sessionId);
-  if (message.type.startsWith("input_") && (!session || session.closing || session.sessionId !== state.activeSessionId)) return;
   state.ws.send(JSON.stringify(message));
   return true;
 }
@@ -585,14 +684,23 @@ async function startDeviceSession(deviceId, field) {
   state.pendingDeviceAuth.set(deviceId, pending);
   pending.timer = setTimeout(() => failDeviceAuth(deviceId, pending, "Autenticazione scaduta. Riprova."), 60000);
   try {
+    if (typeof RemotePocketE2EE === "undefined") throw new Error("Protezione end-to-end non disponibile in questa console.");
+    const ownerId = e2eeAccountId();
+    const [identity, pin] = await Promise.all([
+      RemotePocketE2EE.identity(ownerId), RemotePocketE2EE.getPin(ownerId, deviceId),
+    ]);
+    if (!deviceAuthIsCurrent(deviceId, pending)) return;
+    if (!pin) throw new Error("Apri l’autorizzazione end-to-end del dispositivo e salva l’impronta mostrata dall’app Android.");
+    pending.e2eeIdentity = identity;
+    pending.devicePin = pin;
     const key = await DeviceAuth.importPassword(bytes);
     if (!deviceAuthIsCurrent(deviceId, pending)) return;
     pending.key = key;
     if (!sendWs({type: "session_challenge_request", deviceId, clientNonce: pending.clientNonce})) {
       failDeviceAuth(deviceId, pending, "WebSocket console non connessa.");
     }
-  } catch {
-    failDeviceAuth(deviceId, pending, "Autenticazione dispositivo non disponibile.");
+  } catch (error) {
+    failDeviceAuth(deviceId, pending, error.message || "Autenticazione dispositivo non disponibile.");
   } finally { bytes.fill(0); }
 }
 
@@ -663,10 +771,11 @@ function showSession() {
   $("screenEmpty").hidden = !!state.lastFrameUrl;
   if (state.lastFrameUrl) $("screenImage").src = state.lastFrameUrl;
   else $("screenImage").removeAttribute("src");
-  $("frameInfo").textContent = session?.lastFrameUrl ? `frame ${session.frameId} - ${session.frameWidth}x${session.frameHeight}` : "nessun frame";
+  $("frameInfo").textContent = session?.lastFrameUrl ? `frame ${session.frameId} - ${session.frameWidth}x${session.frameHeight}`
+    : session ? (session.e2ee?.ready ? "canale verificato · attesa schermo" : "verifica end-to-end in corso") : "nessun frame";
   $("endSessionButton").disabled = !session || session.closing;
-  $("sendTextButton").disabled = !session || session.closing;
-  document.querySelectorAll("[data-action]").forEach(button => { button.disabled = !session || session.closing; });
+  $("sendTextButton").disabled = !session || session.closing || !session.e2ee?.ready;
+  document.querySelectorAll("[data-action]").forEach(button => { button.disabled = !session || session.closing || !session.e2ee?.ready; });
 }
 
 function selectSession(id) {
@@ -678,16 +787,21 @@ function selectSession(id) {
 function closeSession(id) {
   const session = state.sessions.get(id);
   if (!session) return;
-  if (session.lastFrameUrl) URL.revokeObjectURL(session.lastFrameUrl);
   state.sessions.delete(id);
+  session.e2ee?.close();
+  if (session.lastFrameUrl) URL.revokeObjectURL(session.lastFrameUrl);
   if (state.activeSessionId === id) state.activeSessionId = state.sessions.keys().next().value || "";
   showSession();
   renderTabs();
 }
 
 function clearSession(reason) {
-  for (const session of state.sessions.values()) if (session.lastFrameUrl) URL.revokeObjectURL(session.lastFrameUrl);
+  const sessions = [...state.sessions.values()];
   state.sessions.clear();
+  for (const session of sessions) {
+    session.e2ee?.close();
+    if (session.lastFrameUrl) URL.revokeObjectURL(session.lastFrameUrl);
+  }
   for (const deviceId of state.pendingDeviceAuth.keys()) forgetDeviceAuth(deviceId);
   state.pendingDevices.clear();
   state.activeSessionId = "";
@@ -716,6 +830,15 @@ $("pairingButton").onclick = async () => {
 $("refreshButton").onclick = () => refreshDevices().catch((error) => log(error.message));
 
 $("devices").onclick = async (event) => {
+  const trustId = event.target.dataset.e2eeSave;
+  if (trustId) {
+    const card = event.target.closest(".device-card");
+    event.target.disabled = true;
+    try { await saveDeviceTrust(trustId, card); }
+    catch (error) { card.querySelector("[data-e2ee-status]").textContent = error.message; }
+    finally { event.target.disabled = !!state.devices.find(device => device.id === trustId)?.revoked_at; }
+    return;
+  }
   if (event.target.dataset.wake) {
     await generateWakeMessage(event.target.dataset.wake, event.target.closest(".device-card"));
     return;
@@ -835,6 +958,7 @@ $("endSessionButton").onclick = () => {
   if (!state.sessionId) return;
   sendWs({ type: "session_end", sessionId: state.sessionId, reason: "user_closed" });
   state.sessions.get(state.sessionId).closing = true;
+  state.sessions.get(state.sessionId).e2ee?.close();
   showSession();
   renderTabs();
 };

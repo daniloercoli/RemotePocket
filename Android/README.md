@@ -53,9 +53,40 @@ On Windows, use `.\gradlew.bat :app:installDebug`. Open **RemotePocket Agent** f
 3. In RemotePocket Agent, enter the server URL, a device name, the code and a device password of at least 8 characters.
 4. Tap the pairing button.
 5. Open accessibility settings from the app and enable **RemotePocket Remote Control**.
-6. Confirm **Connetti** when the app offers to connect, or configure SMS/Telegram activation below. Once the device is online in the console, enter its device password and open a session.
+6. Confirm **Connetti** when the app offers to connect, or configure SMS/Telegram activation below. Before the first session, complete the endpoint identity checks below; then enter the device password in the console and open a session.
 
 The device password is separate from the account password. The app does not save the pairing code or device password. It saves the server URL, device ID and name, and stores the device token and dedicated wake key encrypted with Android Keystore.
+
+## Verify the browser and phone identities
+
+The app generates a P-256 signing identity locally in Android Keystore. Its
+private key is never sent to the server. In **Identità e console autorizzate**,
+read the phone's full SHA-256 fingerprint and compare/copy it to the device pin
+in the browser console through a trusted channel. Do not take this fingerprint
+from an unverified message relayed by the server.
+
+When a browser key first opens a password-authorized session, open the Android
+app. Compare the full browser fingerprint in the approval dialog with the one
+shown by that browser, then approve locally only if they match. The request
+expires after 90 seconds; no screenshots or input are enabled while it waits.
+Previously approved browser keys can reconnect without repeating local approval.
+Changing browser/profile, clearing its storage or recovering an account does not
+recreate endpoint trust.
+
+Use **Revoca tutte le console** on Android to remove local approvals and end
+remote control. Removing the device configuration also deletes its local signing
+identity. A new pairing therefore requires a new comparison and approval.
+
+Signed WebRTC descriptions bind the endpoint identities to the native DTLS
+DataChannel. Screenshots and commands use that channel; WSS carries signaling,
+authorization and heartbeats. No plaintext content fallback exists. An expired
+15-second authorization lease, WSS loss, pause, revocation or session end closes
+the peer connection. The browser's JavaScript origin remains trusted.
+
+This profile is classical E2EE; it makes no post-quantum qualification claim.
+See the [protocol contract](../protocol/e2ee-v1.md) for wire formats and limits.
+Remote networks generally require a configured and qualified STUN/TURN service;
+the default empty ICE list supports reachable host candidates only.
 
 ## Connect by opening the app
 
@@ -96,7 +127,7 @@ Once setup is complete, **In attesa di connessione dall’app, SMS o Telegram** 
 3. For **Telegram** instead, paste the same text into a conversation with the account used on the target Android device. Telegram must produce a notification containing it there. Opening the chat on another computer is not enough, and the recipient does not need to tap the notification.
 4. Wait for the console to report the device online. Enter its device password and choose **Apri sessione**. The wake message enables a connection; session authentication remains required.
 
-The command must be received before its expiry, ten minutes after generation. Once accepted, it opens a separate ten-minute connection window measured from receipt. The same command can activate only once, even across restarts or delivery through both channels. Neither sender name nor phone number replaces signature verification. The app shows the last activation channel; subsequent screen images and input travel through the RemotePocket server.
+The command must be received before its expiry, ten minutes after generation. Once accepted, it opens a separate ten-minute connection window measured from receipt. The same command can activate only once, even across restarts or delivery through both channels. Neither sender name nor phone number replaces signature verification. The app shows the last activation channel; subsequent screen images and input use the authenticated WebRTC DataChannel, directly or through TURN, while the RemotePocket server handles signaling and authorization.
 
 No local tap is needed to connect. The device still needs internet for the server connection, and accessibility must already be enabled. If no session starts, connection attempts stop 10 minutes after receipt. After a session ends or loses its connection, the agent remains available/retries for at most 5 minutes; a new session cancels that deadline. Additional messages while awake do not extend it. A reboot returns on-demand mode to local waiting.
 
@@ -133,6 +164,7 @@ If the network connection drops, the app tries to reconnect. Open a new remote s
 | Device is offline while waiting | This is normal with continuous connection OFF. Open the app and choose **Connetti**, or send a fresh signed SMS or Telegram message, then wait for online presence. |
 | Device stays offline after a wake message | Check expiry, SMS permission or Telegram notification text/access, accessibility, pause, internet and battery restrictions. See the [activation troubleshooting guide](../Server/docs/wake-activation.md#if-activation-does-not-work). |
 | No screenshots | Use Android 11 or newer, enable accessibility and keep the device unlocked. |
+| Session stays pending | Verify the phone fingerprint in the browser, open Android to approve a new browser key, and check ICE/STUN/TURN reachability. There is no unencrypted fallback. |
 | HTTP URL is rejected | Install a debug build for local HTTP testing, or use an HTTPS server. |
 
 ## Tests
@@ -142,3 +174,9 @@ If the network connection drops, the app tries to reconnect. Open a new remote s
 ```
 
 On Windows, use `.\gradlew.bat :app:testDebugUnitTest`.
+
+With an emulator or test device connected, run `:app:connectedDebugAndroidTest`
+for real Android Keystore signing and native WebRTC DTLS/SCTP round trips.
+The test runner uses Android's native test libraries; no approval bypass is
+included in the app. A separate instrumentation-only harness accepts explicit
+test identity/configuration arguments for browser/backend/emulator integration.

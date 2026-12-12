@@ -93,9 +93,11 @@ def test_two_peers_relay_binary_and_json_without_echo_and_preserve_correlation(
             assert "relay-request" in seen_context
             assert device_manager.get_route("session") is not None
             frame = b"\x00\xff\x80jpeg\x00"
-            assert await device_manager.forward_to_console_by_session("session", frame)
-            console.send_bytes.assert_awaited_once_with(frame)
-            console.send_json.assert_not_awaited()
+            assert not await device_manager.forward_to_console_by_session("session", frame)
+            console.send_bytes.assert_not_awaited()
+            status = {"type": "session_error", "sessionId": "session", "code": "E2EE_FAILED"}
+            assert await device_manager.forward_to_console_by_session("session", status)
+            console.send_json.assert_awaited_once_with(status)
             assert first.healthy and second.healthy
             assert not first.pending and not second.pending
             assert first.queue.empty() and second.queue.empty()

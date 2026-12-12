@@ -182,8 +182,12 @@
     $("sessionCount").textContent = state.sessions.size;
     $("sessionCount").hidden = !state.sessions.size;
     const connected = !!state.activeSessionId;
-    $("screenEmpty").querySelector("h2").textContent = connected ? "Collegamento aperto." : "Pronto quando lo sei tu.";
-    $("screenEmpty").querySelector("p").textContent = connected ? "In attesa dello schermo. Verifica che il dispositivo sia sbloccato e che l’accessibilità sia attiva." : "Apri una sessione dalla pagina Dispositivi. Lo schermo Android apparirà qui.";
+    const verified = !!state.sessions.get(state.activeSessionId)?.e2ee?.ready;
+    $("screenEmpty").querySelector("h2").textContent = connected ? (verified ? "Canale end-to-end verificato." : "Verifica del collegamento.") : "Pronto quando lo sei tu.";
+    $("screenEmpty").querySelector("p").textContent = connected
+      ? (verified ? "In attesa dello schermo. Verifica che il dispositivo sia sbloccato e che l’accessibilità sia attiva."
+        : "Alla prima apertura confronta l’impronta di questo browser e approva la richiesta nell’app Android.")
+      : "Apri una sessione dalla pagina Dispositivi. Lo schermo Android apparirà qui.";
     $("screenEmpty").querySelector("a").hidden = connected;
   }
   async function loadLogins() {

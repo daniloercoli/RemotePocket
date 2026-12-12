@@ -16,7 +16,7 @@ from app.security import hash_secret, verify_password
 from tests.conftest import create_reset_token, register_device, request_session
 
 
-def test_websocket_text_is_relayed_literally_and_invalid_payloads_are_rejected(
+def test_websocket_plaintext_input_is_rejected_without_reaching_the_agent(
     client, owner_token, auth_headers
 ):
     device = register_device(client, auth_headers)
@@ -42,7 +42,7 @@ def test_websocket_text_is_relayed_literally_and_invalid_payloads_are_rejected(
         ):
             payload = message | {"text": value}
             console.send_json(payload)
-            assert peer.receive_json() == payload
+            assert console.receive_json()["code"] == "INVALID_MESSAGE"
 
         for extra in (
             {"text": "a" * 10001},
@@ -52,9 +52,8 @@ def test_websocket_text_is_relayed_literally_and_invalid_payloads_are_rejected(
             console.send_json(message | extra)
             assert console.receive_json()["code"] == "INVALID_MESSAGE"
         # No rejected payload may have reached the Android connection.
-        payload = message | {"text": "still connected"}
-        console.send_json(payload)
-        assert peer.receive_json() == payload
+        peer.send_json({"type": "heartbeat", "sessionId": session_id})
+        assert peer.receive_json()["type"] == "heartbeat_ack"
     assert client.get("/api/auth/me", headers=auth_headers).status_code == 200
 
 

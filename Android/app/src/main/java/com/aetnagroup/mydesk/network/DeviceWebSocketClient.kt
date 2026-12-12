@@ -26,6 +26,7 @@ class DeviceWebSocketClient(
     private var shouldReconnect = true
     private var frameCount = 0L
     private var lastFrameTimeMs = 0L
+    private var secureSession: E2eeRemoteSession? = null
 
     fun connect() {
         if (!shouldReconnect || webSocket != null || !service.connection.isAllowed()) return
@@ -41,6 +42,7 @@ class DeviceWebSocketClient(
 
     fun disconnect() {
         shouldReconnect = false
+        closeSecureSession("service_destroyed", notifyServer = false)
         mainHandler.removeCallbacksAndMessages(null)
         webSocket?.close(1000, "service_destroyed")
         // Cancel outstanding I/O as well: no background reconnect/close timeout in standby.
@@ -50,9 +52,9 @@ class DeviceWebSocketClient(
         client.dispatcher.executorService.shutdown()
     }
 
-    fun send(message: JSONObject) {
-        webSocket?.send(message.toString())
-    }
+    fun send(message: JSONObject): Boolean = webSocket?.send(message.toString()) == true
+
+    fun isSecureForSession(sessionId: String): Boolean = secureSession?.let { it.sessionId == sessionId && it.isAuthenticated() } == true
 
     fun sendScreenFrameBinary(sessionId: String, frameId: Long, frame: CapturedFrame) {
         val now = System.currentTimeMillis()
@@ -68,7 +70,9 @@ class DeviceWebSocketClient(
             .toString()
 
         val payload = encodeScreenFramePacket(header, frame.jpegBytes)
-        if (webSocket?.send(payload) != true) return
+        val peer = secureSession ?: return
+        if (peer.sessionId != sessionId || !peer.isAuthenticated()) return
+        peer.sendFrame(frameId, payload.toByteArray())
 
         val frameTime = SystemClock.elapsedRealtime()
         if (lastFrameTimeMs == 0L) lastFrameTimeMs = frameTime
@@ -112,6 +116,7 @@ class DeviceWebSocketClient(
     private fun lost(socket: WebSocket, invalid: Boolean) {
         mainHandler.post {
             if (!current(socket)) return@post
+            closeSecureSession("connection_lost", notifyServer = false)
             webSocket = null
             mainHandler.removeCallbacksAndMessages(null)
             service.connection.transportLost(invalid, connection.nextRetryDelayMs())
@@ -138,6 +143,7 @@ class DeviceWebSocketClient(
                         .put("accessibilityGestures", true)
                         .put("accessibilityScreenshot", android.os.Build.VERSION.SDK_INT >= 30)
                         .put("globalActions", true)
+                        .put("e2eeProtocol", E2eeProtocol.NAME)
                         .put("mediaProjection", false),
                 )
         )
@@ -154,18 +160,53 @@ class DeviceWebSocketClient(
             return
         }
         if (!connection.registered || !service.connection.isAllowed()) return
-        if ((type.startsWith("input_") || type == "session_end") && !service.isCurrentSession(message.optString("sessionId"))) return
         android.util.Log.d("WebSocket", "Received: $type")
         when (type) {
             "session_start" -> {
-                android.util.Log.i("WebSocket", "Starting remote session: ${message.optString("sessionId")}")
-                service.startRemoteSession(message.getString("sessionId"), this)
+                val sessionId = message.getString("sessionId")
+                if (secureSession?.sessionId == sessionId) return
+                closeSecureSession("session_replaced", notifyServer = true)
+                try {
+                    require(message.getString("deviceId") == config.deviceId)
+                    lateinit var peer: E2eeRemoteSession
+                    peer = E2eeRemoteSession(service, config, sessionId, message,
+                        current = { current(socket) && secureSession === peer },
+                        send = { current(socket) && send(it) },
+                        onReady = { if (secureSession === peer) service.startRemoteSession(sessionId, this) },
+                        onInput = { if (secureSession === peer && isSecureForSession(sessionId)) handleInput(it) },
+                        onClosed = { reason -> if (secureSession === peer) closeSecureSession(reason, notifyServer = true) },
+                    )
+                    secureSession = peer
+                    service.prepareRemoteSession(sessionId, this)
+                    peer.begin()
+                } catch (_: Exception) {
+                    closeSecureSession("e2ee_unavailable", notifyServer = false)
+                    send(JSONObject().put("type", "session_end").put("sessionId", sessionId).put("reason", "e2ee_unavailable"))
+                }
             }
             "session_end" -> {
+                if (secureSession?.sessionId != message.optString("sessionId")) return
                 android.util.Log.i("WebSocket", "Ending remote session: ${message.optString("reason")}")
-                service.endRemoteSession(message.optString("reason", "backend_closed"))
-                AgentController.publish(AgentController.State.ONLINE)
+                closeSecureSession(message.optString("reason", "backend_closed"), notifyServer = false)
             }
+            "e2ee_signal" -> secureSession?.acceptOffer(message)
+            "heartbeat_ack" -> secureSession?.renewLease(message)
+            // Screen data and input_* are never accepted over WSS, including from the relay.
+        }
+    }
+
+    private fun closeSecureSession(reason: String, notifyServer: Boolean) {
+        val peer = secureSession ?: return
+        secureSession = null
+        peer.close()
+        service.endRemoteSession(reason)
+        if (notifyServer) send(JSONObject().put("type", "session_end").put("sessionId", peer.sessionId).put("reason", reason))
+        if (connection.registered && service.connection.isAllowed()) AgentController.publish(AgentController.State.ONLINE)
+    }
+
+    private fun handleInput(message: JSONObject) {
+        if (!isSecureForSession(message.optString("sessionId")) || !service.isCurrentSession(message.optString("sessionId"))) return
+        when (message.getString("type")) {
             "input_tap" -> service.tap(message.getInt("x"), message.getInt("y"))
             "input_swipe" -> {
                 val from = message.getJSONObject("from")

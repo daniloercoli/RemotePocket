@@ -73,7 +73,8 @@ On Windows, use `.\gradlew.bat :app:installDebug`. Open **RemotePocket Agent** o
 2. In the Android app, enter the server URL, a device name, the pairing code and a device password of at least 8 characters.
 3. Pair the device, then open accessibility settings from the app and enable **RemotePocket Remote Control**.
 4. Connection is **on demand by default**. Open the Android app and choose **Connetti** when prompted to make the device available for support. You can also configure SMS reception and/or Telegram notification access: in the console, use **Attiva tramite SMS o Telegram**, copy the signed command and send it to the device. Alternatively enable **Mantieni connessione al server** for continuous availability.
-5. Wait for the device to appear online, then enter its device password on the card and choose **Apri sessione**.
+5. In the console's end-to-end settings, save the full device fingerprint shown in the Android app. Compare it through the phone or a trusted channel.
+6. Wait for the device to appear online, enter its device password and choose **Apri sessione**. For a new browser, compare its fingerprint on both ends and approve it locally in Android. Screens and controls start after the encrypted channel is verified.
 
 For SMS, send the copied text unchanged as an actual SMS to the device's SIM number. For Telegram, send it to the account used on that Android device; Telegram must produce a notification containing the command. The console generates the message for manual delivery. It does not send it automatically. An offline device is normal while the agent waits locally.
 
@@ -95,6 +96,13 @@ The console supports taps, swipes, text input and the Back, Home and Recent apps
 
 Open the console over HTTPS or on `localhost`: device session authentication uses browser Web Crypto to answer a one-time challenge without sending the device password over WebSocket. Plain HTTP at a LAN IP cannot open device sessions.
 
+Screens and input use an authenticated WebRTC DataChannel. WSS carries public
+signaling and authorization; there is no legacy plaintext content fallback.
+Mobile/NAT networks generally need configured STUN/TURN. See the
+[E2EE guide](Server/docs/e2ee.md) for network setup, browser replacement and the
+trusted JavaScript distribution boundary. Physical-device field validation
+remains a release gate.
+
 ## More information
 
 - [Server setup and operation](Server/README.md)
@@ -103,6 +111,10 @@ Open the console over HTTPS or on `localhost`: device session authentication use
 - [Monitoring alerts](Server/docs/alert-rules.md)
 - [Development Redis relay](Server/docs/websocket-relay.md)
 - [Security policy](SECURITY.md)
+- [End-to-end setup and verification](Server/docs/e2ee.md)
+- [E2EE design and implementation plan (Italian; current priority)](docs/e2ee-plan.it.md)
+- [Introduction to post-quantum cryptography (Italian)](docs/post-quantum-introduction.it.md)
+- [Post-quantum roadmap (Italian; deferred until E2EE field validation)](docs/post-quantum-plan.it.md)
 - [Static website](Website/README.md)
 
 Run the backend with one worker and one instance. Live device connections and remote sessions are managed by that process.

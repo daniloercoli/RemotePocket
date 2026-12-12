@@ -27,7 +27,8 @@ def main():
         port=8000,
         workers=1,
         proxy_headers=True,
-        ws_max_size=5_000_000,
+        # WSS carries bounded public signaling, never JPEGs or input contents.
+        ws_max_size=64 * 1024,
         access_log=False,
         log_config=None,
         timeout_graceful_shutdown=settings.shutdown_timeout_seconds,

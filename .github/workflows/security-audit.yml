@@ -78,6 +78,25 @@ jobs:
           python -m pytest -q
           node --test tests/*.test.cjs
 
+  e2ee-browser:
+    name: E2EE native browser channel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Install isolated browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/rp-e2ee-browser" --no-save --ignore-scripts playwright@1.62.1
+          "$RUNNER_TEMP/rp-e2ee-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/rp-e2ee-browser/node_modules/playwright-core" >> "$GITHUB_ENV"
+      - name: Verify native DTLS channel and negative cases
+        working-directory: Server
+        run: |
+          export CHROME_EXECUTABLE="$(node -e 'console.log(require(process.env.PLAYWRIGHT_MODULE).chromium.executablePath())')"
+          node tests/e2ee_browser.integration.cjs
+
   security:
     runs-on: ubuntu-latest
     steps:

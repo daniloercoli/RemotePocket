@@ -343,3 +343,5 @@ label { min-width: 0; }
 @media (max-width: 520px) {
   .activity-filters { grid-template-columns: minmax(0, 1fr); }
 }
+
+.device-card [data-e2ee-browser] { display: block; font-family: monospace; overflow-wrap: anywhere; margin-block: .5rem; }

@@ -27,4 +27,20 @@ Staging and production require HTTPS, PostgreSQL, Redis, valid secrets and enabl
 
 The CI workflow runs automated tests and dependency, code and secret scans. These checks do not constitute a security certification or an independent penetration test.
 
+Screens and control input use the `rp-e2ee-v1` authenticated WebRTC DataChannel.
+Browser and Android generate their own P-256 identities; Android approves browser
+keys locally and the browser explicitly pins the device identity. Signed SDP binds
+the peers to the session. The backend routes public signaling and rejects content
+on WSS. See the [E2EE guide](Server/docs/e2ee.md) and
+[protocol](protocol/e2ee-v1.md) for limits, revocation and trust assumptions.
+
+The console's JavaScript distribution origin remains trusted: malicious client
+code or endpoint compromise can expose content despite non-exportable keys.
+Metadata, availability and authorization remain visible to the service. Laboratory
+and emulator verification does not complete physical-device field qualification.
+See the [E2EE plan (Italian)](docs/e2ee-plan.it.md). Post-quantum work is deferred
+until E2EE has been validated in the field. Its requirement remains open: see the
+[public introduction (Italian)](docs/post-quantum-introduction.it.md) and
+the [deferred roadmap (Italian)](docs/post-quantum-plan.it.md).
+
 See the [server guide](Server/README.md) for configuration and deployment, and the [Android guide](Android/README.md) for device setup and access controls.

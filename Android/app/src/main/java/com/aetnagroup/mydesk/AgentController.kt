@@ -11,6 +11,8 @@ import com.aetnagroup.mydesk.network.WakeCommand
 import com.aetnagroup.mydesk.network.WakeProtocol
 import com.aetnagroup.mydesk.storage.DeviceConfig
 import com.aetnagroup.mydesk.storage.DeviceConfigStore
+import com.aetnagroup.mydesk.storage.E2eeIdentityStore
+import com.aetnagroup.mydesk.storage.E2eeTrustStore
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -166,6 +168,7 @@ object AgentController {
     fun pair(context: Context, config: DeviceConfig) {
         cancelConfiguration(); pendingWake = null
         service?.stopControl("new_pairing")
+        resetEndpointTrust(context)
         DeviceConfigStore(context).save(config)
         refresh(context)
     }
@@ -179,7 +182,23 @@ object AgentController {
     fun clear(context: Context) {
         cancelConfiguration(); pendingWake = null
         service?.stopControl("local_removed")
+        resetEndpointTrust(context)
         DeviceConfigStore(context).clear()
         refresh(context)
+    }
+
+    fun revokeConsoleTrust(context: Context) {
+        service?.stopControl("console_trust_revoked")
+        E2eeConsentController.cancel()
+        DeviceConfigStore(context).load()?.let { E2eeTrustStore(context, it.deviceId).revokeAll() }
+        refresh(context)
+    }
+
+    private fun resetEndpointTrust(context: Context) {
+        E2eeConsentController.cancel()
+        DeviceConfigStore(context).load()?.let {
+            E2eeTrustStore(context, it.deviceId).revokeAll()
+            E2eeIdentityStore(it.deviceId).delete()
+        }
     }
 }

@@ -900,7 +900,9 @@ def test_three_device_sessions_limit_and_independent_close(
         console.send_json(
             {"type": "input_global_action", "sessionId": ids[1], "action": "HOME"}
         )
-        assert sockets[1].receive_json()["sessionId"] == ids[1]
+        assert console.receive_json()["code"] == "INVALID_MESSAGE"
+        sockets[1].send_json({"type": "heartbeat", "sessionId": ids[1]})
+        assert sockets[1].receive_json()["type"] == "heartbeat_ack"
 
 
 def test_reset_worker_rechecks_email_under_user_lock(secured, monkeypatch):

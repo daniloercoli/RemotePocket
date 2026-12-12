@@ -1,11 +1,17 @@
 """Validate untrusted control messages before querying or forwarding them."""
 
+import base64
+import hashlib
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-Id = Annotated[str, Field(min_length=1, max_length=80)]
-Coordinate = Annotated[float, Field(ge=0, le=32768, allow_inf_nan=False)]
+Id = Annotated[
+    str, Field(pattern=r"^[A-Za-z0-9_-]{1,80}$", min_length=1, max_length=80)
+]
 
 
 class Message(BaseModel):
@@ -66,43 +72,68 @@ class SessionStart(Message):
     proof: str = Field(pattern=r"^[A-Za-z0-9+/]{43}=$", min_length=44, max_length=44)
 
 
-class Tap(Message):
-    type: Literal["input_tap"]
+class E2eeSignal(Message):
+    type: Literal["e2ee_signal"]
     sessionId: Id
-    x: Coordinate
-    y: Coordinate
-    screenWidth: int = Field(ge=1, le=32768)
-    screenHeight: int = Field(ge=1, le=32768)
+    deviceId: Id
+    kind: Literal["offer", "answer"]
+    publicKey: str = Field(pattern=r"^[A-Za-z0-9_-]{122}$")
+    browserKeyId: str = Field(pattern=r"^[a-f0-9]{64}$")
+    nonce: str = Field(pattern=r"^[a-f0-9]{64}$")
+    offerHash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    sdp: str = Field(min_length=1, max_length=32768)
+    signature: str = Field(pattern=r"^[A-Za-z0-9_-]{86}$")
+
+    @model_validator(mode="after")
+    def validate_wire_format(self):
+        for value, size in ((self.publicKey, 91), (self.signature, 64)):
+            decoded = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+            if (
+                len(decoded) != size
+                or base64.urlsafe_b64encode(decoded).decode().rstrip("=") != value
+            ):
+                raise ValueError("Noncanonical E2EE encoding")
+        key_bytes = base64.urlsafe_b64decode(self.publicKey + "==")
+        try:
+            key = serialization.load_der_public_key(key_bytes)
+        except UnsupportedAlgorithm as error:
+            raise ValueError("Unsupported E2EE identity") from error
+        if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(
+            key.curve, ec.SECP256R1
+        ):
+            raise ValueError("E2EE identity must use P-256")
+        if (
+            key.public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            != key_bytes
+        ):
+            raise ValueError("Noncanonical E2EE public key")
+        if len(self.sdp.encode("utf-8")) > 32768:
+            raise ValueError("SDP too large")
+        if self.kind == "offer" and (
+            hashlib.sha256(key_bytes).hexdigest() != self.browserKeyId
+            or hashlib.sha256(self.sdp.encode("utf-8")).hexdigest() != self.offerHash
+        ):
+            raise ValueError("E2EE offer context mismatch")
+        return self
 
 
-class Point(Message):
-    x: Coordinate
-    y: Coordinate
-
-
-class Swipe(Message):
-    type: Literal["input_swipe"]
+class E2eeReady(Message):
+    type: Literal["e2ee_ready"]
     sessionId: Id
-    from_: Point = Field(alias="from")
-    to: Point
-    durationMs: int = Field(default=450, ge=1, le=10000)
-
-
-class GlobalAction(Message):
-    type: Literal["input_global_action"]
-    sessionId: Id
-    action: Literal["BACK", "HOME", "RECENTS", "NOTIFICATIONS", "QUICK_SETTINGS"]
-
-
-class InputText(Message):
-    type: Literal["input_text"]
-    sessionId: Id
-    text: str = Field(max_length=10000)
 
 
 DEVICE = TypeAdapter(
     Annotated[
-        Heartbeat | DeviceHello | DeviceStop | SessionEnd | SessionError,
+        Heartbeat
+        | DeviceHello
+        | DeviceStop
+        | SessionEnd
+        | SessionError
+        | E2eeSignal
+        | E2eeReady,
         Field(discriminator="type"),
     ]
 )
@@ -113,10 +144,8 @@ CONSOLE = TypeAdapter(
         | SessionChallenge
         | SessionStart
         | SessionEnd
-        | Tap
-        | Swipe
-        | GlobalAction
-        | InputText,
+        | E2eeSignal
+        | E2eeReady,
         Field(discriminator="type"),
     ]
 )

@@ -1,0 +1,308 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {webcrypto, createHash, createPublicKey, verify: verifySignature} = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const source = fs.readFileSync(path.join(__dirname, "../app/static/e2ee.js"), "utf8");
+
+// Models committed structured-clone records and serialized transactions across tabs.
+function persistentStorage() {
+  const stores = new Map();
+  let queue = Promise.resolve();
+  const db = {
+    objectStoreNames: {contains: name => stores.has(name)},
+    createObjectStore(name) {stores.set(name, new Map());}, close() {},
+    transaction(name) {
+      const operations = [];
+      const tx = {objectStore() {
+        return {
+          get(key) {
+            const request = {};
+            operations.push(() => {request.result = structuredClone(stores.get(name).get(key)); request.onsuccess?.();});
+            return request;
+          },
+          add(value, key) {operations.push(() => {
+            if (stores.get(name).has(key)) throw new Error("duplicate key");
+            stores.get(name).set(key, structuredClone(value));
+          });},
+          put(value, key) {operations.push(() => stores.get(name).set(key, structuredClone(value)));},
+        };
+      }};
+      queue = queue.then(() => {
+        try {while (operations.length) operations.shift()(); tx.oncomplete?.();}
+        catch (error) {tx.error = error; tx.onabort?.();}
+      });
+      return tx;
+    },
+  };
+  return {stores, open() {
+    const request = {};
+    queueMicrotask(() => {request.result = db; request.onupgradeneeded?.(); request.onsuccess?.();});
+    return request;
+  }};
+}
+
+function load(storage = persistentStorage(), additions = {}) {
+  const scope = vm.createContext({crypto: webcrypto, indexedDB: storage, TextEncoder,
+    TextDecoder, Uint8Array, ArrayBuffer, DataView, btoa, atob, console, ...additions});
+  vm.runInContext(source, scope);
+  return {scope, storage, api: vm.runInContext("RemotePocketE2EE", scope)};
+}
+
+const offerSdp = "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 " + "12:".repeat(31) + "12\r\na=setup:actpass\r\n";
+const answerSdp = "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 " + "34:".repeat(31) + "34\r\na=setup:active\r\n";
+
+function nativeChannelHarness() {
+  let now = 100000, nextTimer = 0;
+  const timers = new Map(), peers = [];
+  class ClockDate extends Date {static now() {return now;}}
+  const schedule = (callback, delay, repeat = false) => {
+    const id = ++nextTimer; timers.set(id, {callback, due: now + delay, delay, repeat}); return id;
+  };
+  const clear = id => timers.delete(id);
+  class PeerConnection {
+    constructor(configuration) {this.configuration = configuration; this.iceGatheringState = "complete"; peers.push(this);}
+    createDataChannel(label, options) {
+      this.channel = {label, options, readyState: "connecting", bufferedAmount: 0, sent: [],
+        send(value) {this.sent.push(JSON.parse(value));},
+        close() {this.readyState = "closed"; this.onclose?.();},
+        open() {this.readyState = "open"; this.onopen?.();},
+        deliver(data) {this.onmessage?.({data});},
+      };
+      return this.channel;
+    }
+    async createOffer() {return {type: "offer", sdp: offerSdp};}
+    async setLocalDescription(description) {this.localDescription = description;}
+    async setRemoteDescription(description) {this.remoteDescription = description;}
+    close() {this.connectionState = "closed"; this.onconnectionstatechange?.();}
+  }
+  return {peers, timers, environment: {RTCPeerConnection: PeerConnection, Date: ClockDate,
+    setTimeout: (callback, delay) => schedule(callback, delay), setInterval: (callback, delay) => schedule(callback, delay, true),
+    clearTimeout: clear, clearInterval: clear},
+    advance(delay) {
+      now += delay;
+      for (const [id, timer] of [...timers]) {
+        if (timer.due > now || !timers.has(id)) continue;
+        if (timer.repeat) timer.due = now + timer.delay; else timers.delete(id);
+        timer.callback();
+      }
+    },
+  };
+}
+
+async function negotiatingSession() {
+  const native = nativeChannelHarness();
+  const {api} = load(undefined, native.environment);
+  const browser = await api.createIdentity(), phone = await api.createIdentity();
+  const offers = [], controls = [], frames = [], failures = [];
+  let ready = 0;
+  const session = new api.Session({sessionId: "ses_test", deviceId: "dev_test", identity: browser,
+    devicePin: phone.browserId, protocol: "rp-e2ee-v1", iceServers: [], iceTransportPolicy: "all", leaseSeconds: 15,
+    onSignal: value => {offers.push(value); return true;}, onControl: value => {controls.push(value); return true;},
+    onFrame: value => frames.push(value), onReady: () => ready++, onClose: value => failures.push(value)});
+  await session.start();
+  const answer = async changes => {
+    const message = {type: "e2ee_signal", kind: "answer", sessionId: "ses_test", deviceId: "dev_test",
+      publicKey: phone.publicKeySpki, browserKeyId: browser.browserId, nonce: offers[0].nonce,
+      offerHash: offers[0].offerHash, sdp: answerSdp, ...changes};
+    message.signature = await api.sign(phone, await api.transcript(message));
+    return message;
+  };
+  const open = async () => {await session.acceptSignal(await answer()); native.peers[0].channel.open();};
+  return {api, native, session, browser, phone, offers, controls, frames, failures, answer, open, ready: () => ready};
+}
+
+function framePacket(frameId = 1, sessionId = "ses_test") {
+  const header = Buffer.from(JSON.stringify({type: "screen_frame", sessionId, frameId, width: 10, height: 20, format: "jpeg"}));
+  const packet = Buffer.alloc(4 + header.length + 4);
+  packet.writeUInt32LE(header.length); header.copy(packet, 4); packet.set([255, 216, 255, 217], 4 + header.length);
+  return packet;
+}
+
+function chunk(packet, frameId = 1, offset = 0, size = packet.length - offset) {
+  const bytes = new Uint8Array(16 + size), view = new DataView(bytes.buffer);
+  bytes.set([82, 80, 70, 49]); view.setUint32(4, frameId, true);
+  view.setUint32(8, packet.length, true); view.setUint32(12, offset, true);
+  bytes.set(packet.subarray(offset, offset + size), 16);
+  return bytes.buffer;
+}
+
+test("browser identity is P-256, nonextractable and identified by the public SPKI hash", async () => {
+  const {api} = load();
+  const identity = await api.createIdentity();
+  assert.equal(identity.privateKey.extractable, false);
+  assert.equal(identity.privateKey.algorithm.namedCurve, "P-256");
+  assert.equal(identity.browserId, createHash("sha256").update(Buffer.from(identity.publicKeySpki, "base64")).digest("hex"));
+  await assert.rejects(webcrypto.subtle.exportKey("pkcs8", identity.privateKey));
+});
+
+test("ECDSA proofs use canonical Base64URL P1363 signatures and reject altered transcripts", async () => {
+  const {api} = load();
+  const identity = await api.createIdentity(), other = await api.createIdentity();
+  const transcript = JSON.stringify(["test-domain", "device", "session", "utf8: caffè ☕"]);
+  const signature = await api.sign(identity, transcript);
+  assert.equal(api.decode(signature).length, 64);
+  assert.ok(await api.verify(identity.publicKeySpki, transcript, signature));
+  const publicKey = createPublicKey({key: Buffer.from(identity.publicKeySpki, "base64url"), format: "der", type: "spki"});
+  assert.ok(verifySignature("sha256", Buffer.from(transcript), {key: publicKey, dsaEncoding: "ieee-p1363"}, Buffer.from(signature, "base64url")));
+  assert.equal(await api.verify(identity.publicKeySpki, transcript + " ", signature), false);
+  assert.equal(await api.verify(other.publicKeySpki, transcript, signature), false);
+  assert.equal(await api.verify(identity.publicKeySpki, transcript, signature + "="), false);
+  assert.equal(await api.verify(identity.publicKeySpki, transcript, api.encode(new Uint8Array(63))), false);
+});
+
+test("two tabs initializing concurrently adopt the same committed identity", async () => {
+  const storage = persistentStorage();
+  const first = load(storage), second = load(storage);
+  const [a, b] = await Promise.all([first.api.identity("owner"), second.api.identity("owner")]);
+  assert.equal(a.browserId, b.browserId);
+  assert.equal(storage.stores.get("identities").size, 1);
+  const reloaded = load(storage);
+  assert.equal((await reloaded.api.identity("owner")).browserId, a.browserId);
+  assert.notEqual((await reloaded.api.identity("other-owner")).browserId, a.browserId);
+});
+
+test("corrupted identities fail closed without replacement", async () => {
+  const storage = persistentStorage();
+  const first = load(storage);
+  const identity = await first.api.identity("owner");
+  const key = JSON.stringify(["owner"]);
+  storage.stores.get("identities").set(key, {...identity, browserId: "0".repeat(64)});
+  const reloaded = load(storage);
+  await assert.rejects(reloaded.api.identity("owner"), /incoerente/);
+  assert.equal(storage.stores.get("identities").get(key).browserId, "0".repeat(64));
+  assert.equal(storage.stores.get("identities").size, 1);
+});
+
+test("device pins are explicit, persistent and scoped to account and device", async () => {
+  const storage = persistentStorage(), {api} = load(storage);
+  assert.equal(await api.getPin("owner", "phone"), null);
+  const pin = "ab12".repeat(16);
+  await api.pinDevice("owner", "phone", api.formatFingerprint(pin).toUpperCase());
+  assert.equal(await load(storage).api.getPin("owner", "phone"), pin);
+  assert.equal(await api.getPin("other-owner", "phone"), null);
+  assert.equal(await api.getPin("owner", "other-phone"), null);
+  await assert.rejects(api.pinDevice("owner", "phone", "not an Android fingerprint"));
+  assert.equal(await api.getPin("owner", "phone"), pin);
+});
+
+test("unavailable local persistence cannot silently fall back to an ephemeral identity", async () => {
+  const {api} = load(undefined, {indexedDB: undefined});
+  await assert.rejects(api.identity("owner"), /storage del sito/);
+});
+
+test("public-key base64 rejects noncanonical and oversized encodings", () => {
+  const {api} = load();
+  assert.deepEqual([...api.decode("AQID")], [1, 2, 3]);
+  assert.deepEqual([...api.decode("AQI")], [1, 2]);
+  for (const value of ["", "AQID\n", "AQI=", "A===", "AB", "A".repeat(5500)]) {
+    assert.throws(() => api.decode(value));
+  }
+});
+
+test("SDP signatures bind both identities, session, nonce, offer hash and exact SDP bytes", async () => {
+  const app = await negotiatingSession(), offer = app.offers[0];
+  const hash = createHash("sha256").update(offerSdp).digest("hex");
+  assert.equal(offer.offerHash, hash);
+  const expected = `RP-E2EE-SDP-1\noffer\ndev_test\nses_test\n${app.browser.browserId}\n${offer.nonce}\n${hash}\n${hash}\n`;
+  assert.equal(await app.api.transcript(offer), expected);
+  assert.ok(await app.api.verify(offer.publicKey, expected, offer.signature));
+  assert.equal(app.session.sendInput({type: "input_text", sessionId: "ses_test", text: "private"}), false);
+  await app.open();
+  assert.equal(app.ready(), 1);
+  assert.equal(app.session.ready, true);
+  assert.equal(app.native.peers[0].channel.label, "rp-e2ee-v1");
+  assert.equal(app.native.peers[0].channel.options.ordered, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(app.controls)), [{type: "e2ee_ready", sessionId: "ses_test"}]);
+  app.session.sendInput({type: "input_text", sessionId: "ses_test", text: "private"});
+  app.session.sendInput({type: "input_global_action", sessionId: "ses_test", action: "BACK"});
+  assert.deepEqual(app.native.peers[0].channel.sent.map(value => value.seq), [1, 2]);
+  assert.equal(app.offers.length, 1);
+  assert.equal(app.controls.some(value => value.type.startsWith("input_")), false);
+});
+
+test("the signed profile permits one data-only media section and one SHA-256 fingerprint", async () => {
+  const app = await negotiatingSession(), offer = app.offers[0];
+  for (const sdp of [offerSdp + "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n", offerSdp + "\0",
+    offerSdp.replace("m=application", "m=audio"), offerSdp + "a=fingerprint:sha-256 " + "56:".repeat(31) + "56\r\n"]) {
+    await assert.rejects(app.api.transcript({...offer, sdp}));
+  }
+});
+
+for (const field of ["sessionId", "deviceId", "browserKeyId", "nonce", "offerHash", "sdp", "signature", "publicKey"]) {
+  test(`altering an authenticated answer's ${field} fails closed`, async () => {
+    const app = await negotiatingSession(), message = await app.answer();
+    if (["browserKeyId", "nonce", "offerHash"].includes(field)) message[field] = "0".repeat(64);
+    else if (field === "sdp") message.sdp += "a=extra:changed\r\n";
+    else if (field === "signature") message.signature = app.api.encode(new Uint8Array(64));
+    else if (field === "publicKey") message.publicKey = app.browser.publicKeySpki;
+    else message[field] = "other";
+    assert.equal(await app.session.acceptSignal(message), false);
+    assert.equal(app.session.closed, true);
+    assert.equal(app.session.ready, false);
+    assert.equal(app.native.peers[0].remoteDescription, undefined);
+    assert.equal(app.failures.length, 1);
+  });
+}
+
+test("replaying a verified answer terminates the channel", async () => {
+  const app = await negotiatingSession(), answer = await app.answer();
+  assert.equal(await app.session.acceptSignal(answer), true);
+  app.native.peers[0].channel.open();
+  assert.equal(await app.session.acceptSignal(answer), false);
+  assert.equal(app.session.closed, true);
+});
+
+test("screen chunks reassemble within one authenticated session and release their buffer", async () => {
+  const app = await negotiatingSession(); await app.open();
+  const packet = framePacket(), channel = app.native.peers[0].channel;
+  channel.deliver(chunk(packet, 1, 0, 20));
+  assert.equal(app.frames.length, 0);
+  channel.deliver(chunk(packet, 1, 20));
+  assert.equal(app.frames.length, 1);
+  assert.deepEqual(Buffer.from(app.frames[0]), packet);
+  assert.equal(app.session.frame, null);
+});
+
+for (const corruption of ["magic", "gap", "context", "oversized", "duplicate", "text"]) {
+  test(`invalid screen data is rejected: ${corruption}`, async () => {
+    const app = await negotiatingSession(); await app.open();
+    const packet = framePacket(1, corruption === "context" ? "other" : "ses_test");
+    let data = chunk(packet);
+    if (corruption === "magic") new Uint8Array(data)[0] = 0;
+    if (corruption === "gap") data = chunk(packet, 1, 20);
+    if (corruption === "oversized") new DataView(data).setUint32(8, 8 * 1024 * 1024 + 1, true);
+    if (corruption === "text") data = "legacy plaintext";
+    if (corruption === "duplicate") app.native.peers[0].channel.deliver(data);
+    app.native.peers[0].channel.deliver(data);
+    assert.equal(app.session.closed, true);
+    assert.equal(app.frames.length, corruption === "duplicate" ? 1 : 0);
+  });
+}
+
+test("lease expiry closes even a connected native data channel and discards queued state", async () => {
+  const app = await negotiatingSession(); await app.open();
+  app.native.advance(5000);
+  assert.equal(app.controls.at(-1).type, "heartbeat");
+  app.session.acknowledgeLease(15);
+  app.native.advance(10000);
+  assert.equal(app.session.closed, false);
+  app.native.advance(5001);
+  assert.equal(app.session.closed, true);
+  assert.equal(app.native.peers[0].channel.readyState, "closed");
+  assert.equal(app.session.sendInput({type: "input_text", sessionId: "ses_test", text: "late"}), false);
+  assert.equal(app.native.timers.size, 0);
+});
+
+test("unsolicited data before peer verification and congested controls fail closed", async () => {
+  const pending = await negotiatingSession();
+  pending.native.peers[0].channel.deliver(chunk(framePacket()));
+  assert.equal(pending.session.closed, true);
+  assert.equal(pending.frames.length, 0);
+  const active = await negotiatingSession(); await active.open();
+  active.native.peers[0].channel.bufferedAmount = 256 * 1024 + 1;
+  assert.equal(active.session.sendInput({type: "input_text", sessionId: "ses_test", text: "private"}), false);
+  assert.equal(active.session.closed, true);
+  assert.equal(active.native.peers[0].channel.sent.length, 0);
+});

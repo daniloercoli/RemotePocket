@@ -16,6 +16,7 @@ Server/mydesk_server.egg-info/
 
 # Android / Gradle
 .gradle/
+.kotlin/
 build/
 captures/
 local.properties
@@ -54,3 +55,6 @@ Server/build/
 
 # Private documentation and working notes
 /private/
+
+# Local E2EE verification artifacts and disposable browser profiles
+/.e2ee-lab/

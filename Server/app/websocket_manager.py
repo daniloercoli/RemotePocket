@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
+
+from app.e2ee import HANDSHAKE_TIMEOUT_SECONDS, LEASE_SECONDS
 
 if TYPE_CHECKING:
     from app.websocket_relay import WebSocketRelay
@@ -27,6 +30,28 @@ class SessionRoute:
     session_id: str
     device_id: str
     console_connection_id: str
+    created_at: float = field(default_factory=time.monotonic)
+    last_console_heartbeat: float = field(default_factory=time.monotonic)
+    last_device_heartbeat: float = field(default_factory=time.monotonic)
+    offer_context: tuple[str, str, str] | None = None
+    answer_received: bool = False
+    console_ready: bool = False
+    device_ready: bool = False
+
+    @property
+    def ready(self):
+        return self.console_ready and self.device_ready
+
+    def expiry_reason(self):
+        now = time.monotonic()
+        if not self.ready and now - self.created_at >= HANDSHAKE_TIMEOUT_SECONDS:
+            return "e2ee_handshake_timeout"
+        if (
+            now - min(self.last_console_heartbeat, self.last_device_heartbeat)
+            >= LEASE_SECONDS
+        ):
+            return "e2ee_authorization_expired"
+        return None
 
 
 class WebSocketManager:
@@ -254,6 +279,8 @@ class WebSocketManager:
     async def forward_to_console_by_session(
         self, session_id: str, message: dict | bytes
     ) -> bool:
+        if isinstance(message, bytes) or message.get("type") == "screen_frame":
+            return False
         route = self.session_routes.get(session_id)
         if route is None:
             logger.warning(
@@ -265,6 +292,8 @@ class WebSocketManager:
     async def forward_to_device_by_session(
         self, session_id: str, message: dict
     ) -> bool:
+        if message.get("type", "").startswith("input_"):
+            return False
         route = self.session_routes.get(session_id)
         if route is None:
             logger.warning(

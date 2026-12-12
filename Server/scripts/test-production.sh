@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Isolated production smoke test. Never mounts an existing database or real secrets.
 set -euo pipefail
+for tool in docker python3 openssl age age-keygen; do
+    command -v "$tool" >/dev/null || { echo "Install $tool before running the production smoke test" >&2; exit 1; }
+done
 unset BACKUP_NOTIFICATION_WEBHOOK
 cd "$(dirname "$0")/.."
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/mydesk-production.XXXXXX")
@@ -8,8 +11,8 @@ export MYDESK_DOMAIN=localhost
 export MYDESK_SECRETS_DIR="$test_dir/secrets"
 export MYDESK_TLS_DIR="$test_dir/tls"
 export MYDESK_ACME_DIR="$test_dir/acme"
-export MYDESK_HTTP_PORT=${MYDESK_HTTP_PORT:-58080}
-export MYDESK_HTTPS_PORT=${MYDESK_HTTPS_PORT:-58443}
+export MYDESK_HTTP_PORT=${MYDESK_HTTP_PORT:-127.0.0.1:58080}
+export MYDESK_HTTPS_PORT=${MYDESK_HTTPS_PORT:-127.0.0.1:58443}
 # Keep the smoke test independent of host monitoring and backup destinations.
 export MYDESK_METRICS_ENABLED=true
 export MYDESK_MONITORING_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
@@ -22,6 +25,11 @@ export MYDESK_TRACING_ENDPOINT=
 export MYDESK_TRACING_PROTOCOL=http
 export MYDESK_TRACING_INSECURE=false
 export MYDESK_BACKUP_TEST_RECOVERY=false
+export MYDESK_WEBRTC_ICE_SERVERS='[]'
+export MYDESK_WEBRTC_ICE_TRANSPORT_POLICY=all
+export MYDESK_WEBRTC_TURN_URLS='[]'
+export MYDESK_WEBRTC_TURN_SECRET=
+export MYDESK_WEBRTC_TURN_TTL_SECONDS=600
 mkdir -p "$MYDESK_SECRETS_DIR" "$MYDESK_TLS_DIR" "$MYDESK_ACME_DIR"
 export COMPOSE_PROJECT_NAME="mydesk-review-$$"
 compose=(docker compose --env-file /dev/null -p "$COMPOSE_PROJECT_NAME" -f docker-compose.prod.yml)
@@ -65,6 +73,10 @@ import json
 import secrets
 import ssl
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from app.main import app
 from app.auth_service import AuthService
 from app.models import User
@@ -92,7 +104,7 @@ def check_security_headers(response, *, edge=False, https=True):
         assert response.headers.get_list(name) == [value], (response.status_code, name, response.headers.get_list(name))
 
 
-async def check_websocket_relay(tokens, paired):
+async def check_websocket_signaling(tokens, paired):
     # Keep TLS I/O on one event loop; connect directly to this disposable stack.
     tls = ssl._create_unverified_context()  # Disposable self-signed test certificate.
     print('Production smoke: opening console WebSocket through nginx', flush=True)
@@ -106,7 +118,9 @@ async def check_websocket_relay(tokens, paired):
                            additional_headers={'Authorization': 'Bearer ' + paired['device_token']},
                            proxy=None, open_timeout=10) as device:
             assert json.loads(await asyncio.wait_for(device.recv(), timeout=5))['type'] == 'device_registered'
-            print('Production smoke: device registered; checking binary relay', flush=True)
+            await device.send(json.dumps({'type': 'device_hello', 'capabilities': {'e2eeProtocol': 'rp-e2ee-v1'}}))
+            assert json.loads(await asyncio.wait_for(device.recv(), timeout=5))['type'] == 'device_registered'
+            print('Production smoke: checking authorized public signaling and rejection of plaintext', flush=True)
             await ws.send(json.dumps({'type': 'session_challenge_request', 'deviceId': paired['device_id'],
                                       'clientNonce': secrets.token_hex(32)}))
             challenge = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
@@ -121,16 +135,70 @@ async def check_websocket_relay(tokens, paired):
             proof = base64.b64encode(bytes(a ^ b for a, b in zip(client_key, signature))).decode()
             await ws.send(json.dumps({'type': 'session_start_request', 'deviceId': paired['device_id'],
                                       'challengeId': challenge['challengeId'], 'proof': proof}))
-            sid = json.loads(await asyncio.wait_for(device.recv(), timeout=5))['sessionId']
+            start = json.loads(await asyncio.wait_for(device.recv(), timeout=5))
+            sid = start['sessionId']
             started = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
             assert started['type'] == 'session_started'
+            for message in (start, started):
+                assert message['protocol'] == 'rp-e2ee-v1'
+                assert message['leaseSeconds'] == 15
+                assert message['iceServers'] == []
             expected = hmac.digest(hmac.digest(salted, b'Server Key', 'sha256'), transcript, 'sha256')
             assert started['serverProof'] == base64.b64encode(expected).decode()
+            # These are signaling-only test identities, not real WebRTC peers.
+            # DTLS/E2EE qualification is a separate interoperable-client test.
+            browser_key = ec.generate_private_key(ec.SECP256R1())
+            device_key = ec.generate_private_key(ec.SECP256R1())
+
+            def spki(key):
+                return key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+            def b64url(value):
+                return base64.urlsafe_b64encode(value).decode().rstrip('=')
+
+            browser_id = hashlib.sha256(spki(browser_key)).hexdigest()
+            signal_nonce = secrets.token_hex(32)
+            offer_sdp = 'v=0\r\na=setup:actpass\r\n'
+            offer_hash = hashlib.sha256(offer_sdp.encode()).hexdigest()
+
+            def signal(kind, key, sdp):
+                digest = hashlib.sha256(sdp.encode()).hexdigest()
+                signed = f"RP-E2EE-SDP-1\n{kind}\n{paired['device_id']}\n{sid}\n{browser_id}\n{signal_nonce}\n{offer_hash}\n{digest}\n".encode()
+                r, s = decode_dss_signature(key.sign(signed, ec.ECDSA(hashes.SHA256())))
+                return {'type': 'e2ee_signal', 'sessionId': sid, 'deviceId': paired['device_id'],
+                        'kind': kind, 'publicKey': b64url(spki(key)), 'browserKeyId': browser_id,
+                        'nonce': signal_nonce, 'offerHash': offer_hash, 'sdp': sdp,
+                        'signature': b64url(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}
+
+            offer = signal('offer', browser_key, offer_sdp)
+            await ws.send(json.dumps(offer))
+            assert json.loads(await asyncio.wait_for(device.recv(), timeout=5)) == offer
+            answer = signal('answer', device_key, 'v=0\r\na=setup:active\r\n')
+            await device.send(json.dumps(answer))
+            assert json.loads(await asyncio.wait_for(ws.recv(), timeout=5)) == answer
+            ready = {'type': 'e2ee_ready', 'sessionId': sid}
+            await device.send(json.dumps(ready))
+            await ws.send(json.dumps(ready))
+            assert json.loads(await asyncio.wait_for(device.recv(), timeout=5)) == ready
+            assert json.loads(await asyncio.wait_for(ws.recv(), timeout=5)) == ready
+            await ws.send(json.dumps({'type': 'input_text', 'sessionId': sid, 'text': 'plaintext-must-not-be-relayed'}))
+            assert json.loads(await asyncio.wait_for(ws.recv(), timeout=5))['code'] == 'INVALID_MESSAGE'
+            for peer in (device, ws):
+                await peer.send(json.dumps({'type': 'heartbeat', 'sessionId': sid}))
+                ack = json.loads(await asyncio.wait_for(peer.recv(), timeout=5))
+                assert ack['type'] == 'heartbeat_ack' and ack['sessionId'] == sid and ack['leaseSeconds'] == 15
             frame = json.dumps({'type': 'screen_frame', 'sessionId': sid, 'frameId': 1,
                                 'width': 1, 'height': 1, 'format': 'jpeg'}).encode()
             packet = len(frame).to_bytes(4, 'little') + frame + bytes([255, 216, 255, 217])
             await device.send(packet)
-            assert await asyncio.wait_for(ws.recv(), timeout=5) == packet
+            try:
+                await asyncio.wait_for(device.recv(), timeout=5)
+            except ConnectionClosed as error:
+                assert error.rcvd is not None and error.rcvd.code == 4400
+            else:
+                raise AssertionError('Plaintext screenshot agent was not closed')
+            ended = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+            assert ended['type'] == 'session_end' and ended['sessionId'] == sid
 
 
 # Test credentials only, inserted through a trusted database session.
@@ -178,7 +246,7 @@ with httpx.Client(base_url='https://nginx', verify=False, timeout=10) as client:
     code = client.post('/api/pairing-codes', headers=headers).json()['code']
     paired = client.post('/api/devices/pair', json={'pairing_code': code, 'name': 'Smoke device',
                                                   'device_password': 'smoke-device-password'}).json()
-    asyncio.run(check_websocket_relay(tokens, paired))
+    asyncio.run(check_websocket_signaling(tokens, paired))
     assert client.post('/api/auth/logout', headers=headers, json={'refresh_token': tokens['refresh_token']}).status_code == 200
     assert client.get('/api/auth/me', headers=headers).status_code == 401
     for _ in range(4):
@@ -192,7 +260,7 @@ redirect = httpx.get('http://nginx/api/health', follow_redirects=False)
 assert redirect.status_code == 301
 assert redirect.headers['location'] == 'https://localhost/api/health'
 check_security_headers(redirect, edge=True, https=False)
-print('Production smoke: HTTPS, HSTS, secrets, PostgreSQL, Redis limits, WSS binary relay, login and logout passed')
+print('Production smoke: HTTPS, HSTS, secrets, PostgreSQL, Redis limits, authorized signaling, plaintext rejection, login and logout passed; DTLS/E2EE requires the separate peer qualification')
 PY
 
 export MYDESK_BACKUP_AGE_IDENTITY_FILE="$test_dir/backup-identity.txt"
@@ -215,7 +283,8 @@ context = ssl._create_unverified_context()  # Disposable self-signed certificate
 opener = urllib.request.build_opener(
     urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
 )
-url = 'https://127.0.0.1:' + os.environ['MYDESK_HTTPS_PORT'] + '/?token=mydesk-log-sensitive-marker'
+port = os.environ['MYDESK_HTTPS_PORT'].rsplit(':', 1)[-1]
+url = 'https://127.0.0.1:' + port + '/?token=mydesk-log-sensitive-marker'
 try:
     # A stopped Docker peer can refuse immediately (502) or remain unreachable
     # until nginx's default 60-second connect timeout (504).

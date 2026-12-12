@@ -19,11 +19,14 @@ import java.util.concurrent.Executors
 
 class MyDeskAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val gestureHandler = Handler(Looper.getMainLooper())
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
     val connection by lazy { AgentConnectionManager(this) }
     private val wsClient: DeviceWebSocketClient? get() = connection.client
     private var activeSessionId: String? = null
+    private var preparedSessionId: String? = null
     private var frameId = 0L
+    private val gestureConsent = GestureConsentBarrier()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -38,13 +41,14 @@ class MyDeskAccessibilityService : AccessibilityService() {
         if (reason == "local_paused" || reason == "local_removed") {
             wsClient?.send(org.json.JSONObject().put("type", "device_local_stop").put("reason", reason))
         }
-        activeSessionId?.let { wsClient?.send(org.json.JSONObject().put("type", "session_end").put("sessionId", it).put("reason", reason)) }
+        (activeSessionId ?: preparedSessionId)?.let { wsClient?.send(org.json.JSONObject().put("type", "session_end").put("sessionId", it).put("reason", reason)) }
         connection.stop(reason)
     }
 
     override fun onDestroy() {
         stopControl("service_destroyed")
         mainHandler.removeCallbacksAndMessages(null)
+        gestureHandler.removeCallbacksAndMessages(null)
         AgentController.detach(this)
         screenshotExecutor.shutdownNow()
         super.onDestroy()
@@ -54,9 +58,16 @@ class MyDeskAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() { stopControl("accessibility_interrupted"); AgentController.publish(AgentController.State.ACCESSIBILITY_DISABLED) }
 
-    fun startRemoteSession(sessionId: String, client: DeviceWebSocketClient) {
-        if (client !== wsClient || activeSessionId == sessionId || !connection.isAllowed()) return
+    fun prepareRemoteSession(sessionId: String, client: DeviceWebSocketClient) {
+        if (client !== wsClient || !connection.isAllowed()) return
+        endRemoteSession("session_replaced")
+        preparedSessionId = sessionId
         connection.sessionStarted()
+    }
+
+    fun startRemoteSession(sessionId: String, client: DeviceWebSocketClient) {
+        if (client !== wsClient || activeSessionId == sessionId || preparedSessionId != sessionId ||
+            !client.isSecureForSession(sessionId) || !connection.isAllowed()) return
         AgentController.publish(AgentController.State.ACTIVE)
         activeSessionId = sessionId
         frameId = 0
@@ -66,8 +77,9 @@ class MyDeskAccessibilityService : AccessibilityService() {
 
     fun endRemoteSession(reason: String) {
         android.util.Log.i("AccessibilityService", "Ending remote session: $reason")
-        val wasActive = activeSessionId != null
+        val wasActive = activeSessionId != null || preparedSessionId != null
         activeSessionId = null
+        preparedSessionId = null
         mainHandler.removeCallbacksAndMessages(null)
         if (wasActive) connection.sessionEnded()
     }
@@ -75,36 +87,37 @@ class MyDeskAccessibilityService : AccessibilityService() {
     fun isCurrentSession(sessionId: String) = activeSessionId != null && activeSessionId == sessionId
 
     fun tap(x: Int, y: Int) {
+        if (!secureControlAllowed()) return
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        dispatchGesture(
+        dispatchRemoteGesture(
             GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
                 .build(),
-            null,
-            null,
         )
     }
 
     fun swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMs: Long) {
+        if (!secureControlAllowed()) return
         val path = Path().apply {
             moveTo(fromX.toFloat(), fromY.toFloat())
             lineTo(toX.toFloat(), toY.toFloat())
         }
-        dispatchGesture(
+        dispatchRemoteGesture(
             GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
                 .build(),
-            null,
-            null,
         )
     }
 
     fun globalAction(action: String) {
+        if (!secureControlAllowed()) return
+        gestureConsent.actionDispatched(SystemClock.elapsedRealtime())
         val globalAction = globalActionId(action) ?: return
         performGlobalAction(globalAction)
     }
 
     fun inputText(text: String) {
+        if (!secureControlAllowed()) return
         // MVP: invio testo best-effort sul nodo attualmente focalizzato.
         val focused = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return
         val args = android.os.Bundle().apply {
@@ -114,7 +127,7 @@ class MyDeskAccessibilityService : AccessibilityService() {
     }
 
     private fun captureLoop(client: DeviceWebSocketClient, sessionId: String) {
-        if (client !== wsClient || activeSessionId != sessionId || Build.VERSION.SDK_INT < 30) return
+        if (client !== wsClient || activeSessionId != sessionId || !client.isSecureForSession(sessionId) || Build.VERSION.SDK_INT < 30) return
         val startTime = SystemClock.uptimeMillis()
         captureFrame { frame ->
             if (activeSessionId != sessionId) return@captureFrame
@@ -126,6 +139,28 @@ class MyDeskAccessibilityService : AccessibilityService() {
             mainHandler.postDelayed({ captureLoop(client, sessionId) }, delay)
         }
     }
+
+    private fun secureControlAllowed(): Boolean = activeSessionId?.let {
+        wsClient?.isSecureForSession(it) == true && connection.isAllowed()
+    } == true
+
+    private fun dispatchRemoteGesture(description: GestureDescription) {
+        val id = gestureConsent.begin()
+        fun finished() {
+            gestureConsent.completed(id, SystemClock.elapsedRealtime())
+        }
+        try {
+            val accepted = dispatchGesture(description, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription) { finished() }
+                override fun onCancelled(gestureDescription: GestureDescription) { finished() }
+            }, gestureHandler)
+            if (!accepted) finished()
+        } catch (_: Exception) { /* Unknown native delivery: only a terminal callback can release approval. */ }
+    }
+
+    // Poll until actual native completion/cancellation; no estimated gesture duration can
+    // re-enable approval. Missing callbacks leave approval blocked until session timeout.
+    fun remoteConsentDelayMs(): Long = gestureConsent.delayMs(SystemClock.elapsedRealtime())
 
     private fun captureFrame(onFrame: (CapturedFrame?) -> Unit) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {

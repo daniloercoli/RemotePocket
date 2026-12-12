@@ -26,6 +26,7 @@ function consoleApp() {
   const storage = new Map();
   const intervals = [];
   const events = new Map();
+  const controls = [];
   let nextUrl = 0;
   class FakeWebSocket {
     static OPEN = 1;
@@ -47,6 +48,7 @@ function consoleApp() {
     navigator: {locks: {request: (_name, work) => work()}},
     location: { protocol: "http:", host: "localhost" },
     WebSocket: FakeWebSocket,
+    RemotePocketE2EE: {Session: class {async start() {} close() {this.ready = false;}}},
     URL: {
       createObjectURL(blob) {
         const url = `blob:frame-${++nextUrl}`;
@@ -70,18 +72,26 @@ function consoleApp() {
   vm.runInContext("state.token = 'test'; connectConsoleWs();", scope);
   const ws = vm.runInContext("state.ws", scope);
   const start = (socket = ws, sessionId = "session") => {
-    vm.runInContext("state.pendingDeviceAuth.set('device', {ws: state.ws, serverProof: 'test-server-proof'})", scope);
-    return socket.deliver(JSON.stringify({
+    vm.runInContext("state.pendingDeviceAuth.set('device', {ws: state.ws, serverProof: 'test-server-proof', e2eeIdentity: {}, devicePin: 'a'.repeat(64)})", scope);
+    socket.deliver(JSON.stringify({
       type: "session_started", sessionId, deviceId: "device", serverProof: "test-server-proof",
     }));
+    const session = vm.runInContext(`state.sessions.get(${JSON.stringify(sessionId)})`, scope);
+    session.e2ee = {ready: true, sendInput(message) {controls.push(JSON.parse(JSON.stringify(message))); return true;}, close() {this.ready = false;}};
   };
-  return { ws, scope, elements, blobs, revoked, start, intervals, events };
+  const deliverFrame = packet => {
+    let sessionId = "session";
+    try {sessionId = JSON.parse(new TextDecoder().decode(new Uint8Array(packet, 4, new DataView(packet).getUint32(0, true)))).sessionId;} catch (_) {}
+    scope.framePacket = packet;
+    vm.runInContext(`handleBinaryMessage(framePacket, ${JSON.stringify(sessionId)})`, scope);
+  };
+  return { ws, scope, elements, blobs, revoked, start, intervals, events, controls, deliverFrame };
 }
 
 function inputApp() {
   const app = consoleApp();
   app.start();
-  app.ws.deliver(frame({width: 1000, height: 2000}));
+  app.deliverFrame(frame({width: 1000, height: 2000}));
   const image = app.elements.get("screenImage");
   image.getBoundingClientRect = () => ({left: 50, top: 30, width: 250, height: 500});
   let captured;
@@ -101,14 +111,15 @@ test("a tap and a captured drag send distinct controls at remote screen coordina
   app.pointer("down", 100, 130);
   assert.equal(app.captured(), 7);
   app.pointer("up", 101, 131);
-  assert.deepEqual(app.ws.sent, [{type: "input_tap", sessionId: "session",
+  assert.deepEqual(app.controls, [{type: "input_tap", sessionId: "session",
     x: 204, y: 404, screenWidth: 1000, screenHeight: 2000}]);
   app.pointer("down", 100, 130);
   app.pointer("move", 250, 430);
   app.pointer("up", 250, 430);
-  assert.deepEqual(app.ws.sent[1], {type: "input_swipe", sessionId: "session",
+  assert.deepEqual(app.controls[1], {type: "input_swipe", sessionId: "session",
     from: {x: 200, y: 400}, to: {x: 800, y: 1600}, durationMs: 450});
-  assert.equal(app.ws.sent.length, 2); // The compatibility click must not send another tap.
+  assert.equal(app.controls.length, 2); // The compatibility click must not send another tap.
+  assert.deepEqual(app.ws.sent, []); // Controls never traverse the relay WebSocket.
   assert.equal(app.image.onclick, undefined);
   assert.equal(app.captured(), undefined);
 });
@@ -117,7 +128,7 @@ test("swipes captured outside the image clamp coordinates and protocol duration"
   const app = inputApp();
   app.pointer("down", 100, 130);
   app.pointer("up", 900, -100, {timeStamp: 30000});
-  assert.deepEqual(app.ws.sent, [{type: "input_swipe", sessionId: "session",
+  assert.deepEqual(app.controls, [{type: "input_swipe", sessionId: "session",
     from: {x: 200, y: 400}, to: {x: 999, y: 0}, durationMs: 10000}]);
 });
 
@@ -135,9 +146,9 @@ for (const cancellation of ["pointercancel", "lostcapture", "blur", "hidden", "s
     }
     if (cancellation === "session-end") app.ws.deliver(JSON.stringify({type: "session_end", sessionId: "session"}));
     if (cancellation === "disconnect") app.ws.onclose();
-    if (cancellation === "rotation") app.ws.deliver(frame({frameId: 2, width: 2000, height: 1000}));
+    if (cancellation === "rotation") app.deliverFrame(frame({frameId: 2, width: 2000, height: 1000}));
     app.pointer("up", 250, 430);
-    assert.deepEqual(app.ws.sent, []);
+    assert.deepEqual(app.controls, []);
     assert.equal(app.captured(), undefined);
   });
 }
@@ -146,14 +157,14 @@ test("secondary buttons and pointers cannot replace or finish a primary gesture"
   const app = inputApp();
   app.pointer("down", 100, 130, {button: 2});
   app.pointer("up", 100, 130, {button: 2});
-  assert.deepEqual(app.ws.sent, []);
+  assert.deepEqual(app.controls, []);
   app.pointer("down", 100, 130);
   app.pointer("down", 200, 230, {pointerId: 8, isPrimary: false});
   app.pointer("up", 200, 230, {pointerId: 8, isPrimary: false});
   app.pointer("cancel", 200, 230, {pointerId: 8});
   app.pointer("up", 100, 130);
-  assert.equal(app.ws.sent.length, 1);
-  assert.equal(app.ws.sent[0].type, "input_tap");
+  assert.equal(app.controls.length, 1);
+  assert.equal(app.controls[0].type, "input_tap");
 });
 
 test("a drag returning to its start does not become an accidental tap", () => {
@@ -161,7 +172,7 @@ test("a drag returning to its start does not become an accidental tap", () => {
   app.pointer("down", 100, 130);
   app.pointer("move", 200, 230);
   app.pointer("up", 101, 131);
-  assert.deepEqual(app.ws.sent, []);
+  assert.deepEqual(app.controls, []);
 });
 
 test("a layout change during a gesture discards its stale coordinates", () => {
@@ -169,7 +180,7 @@ test("a layout change during a gesture discards its stale coordinates", () => {
   app.pointer("down", 100, 130);
   app.image.getBoundingClientRect = () => ({left: 80, top: 30, width: 250, height: 500});
   app.pointer("up", 250, 430);
-  assert.deepEqual(app.ws.sent, []);
+  assert.deepEqual(app.controls, []);
 });
 
 test("six visible consoles leave room in the shared device-list budget", () => {
@@ -193,10 +204,10 @@ test("six visible consoles leave room in the shared device-list budget", () => {
   assert.equal(requests, before);
 });
 
-test("binary WebSocket frames render the exact JPEG with UTF-8 metadata", async () => {
+test("authenticated data-channel frames render the exact JPEG with UTF-8 metadata", async () => {
   const app = consoleApp();
   app.start();
-  app.ws.deliver(frame());
+  app.deliverFrame(frame());
   const image = app.elements.get("screenImage");
   assert.equal(image.hidden, false);
   assert.equal(app.elements.get("screenEmpty").hidden, true);
@@ -208,17 +219,39 @@ test("binary WebSocket frames render the exact JPEG with UTF-8 metadata", async 
   assert.equal(vm.runInContext("state.frameHeight", app.scope), 200);
 });
 
-test("invalid binary packets leave the displayed frame intact", () => {
+test("plaintext WebSocket screenshots close all channels instead of being displayed", () => {
   const app = consoleApp();
   app.start();
   app.ws.deliver(frame());
+  assert.equal(app.ws.readyState, 3);
+  assert.equal(vm.runInContext("state.sessions.size", app.scope), 0);
+  assert.equal(app.blobs.size, 0);
+});
+
+test("controls and screenshots require the authenticated channel for the same session", () => {
+  const app = consoleApp();
+  app.start();
+  vm.runInContext("state.sessions.get('session').e2ee.ready = false; sendWs({type:'input_text',sessionId:'session',text:'private'})", app.scope);
+  app.deliverFrame(frame());
+  assert.deepEqual(app.controls, []);
+  assert.deepEqual(app.ws.sent, []);
+  assert.equal(app.blobs.size, 0);
+  app.scope.framePacket = frame();
+  vm.runInContext("state.sessions.get('session').e2ee.ready = true; handleBinaryMessage(framePacket, 'other-session')", app.scope);
+  assert.equal(app.blobs.size, 0);
+});
+
+test("invalid binary packets leave the displayed frame intact", () => {
+  const app = consoleApp();
+  app.start();
+  app.deliverFrame(frame());
   const firstUrl = app.elements.get("screenImage").src;
   const wrongLength = frame();
   new DataView(wrongLength).setUint32(0, 0xffffffff, true);
   for (const buffer of [new ArrayBuffer(0), new ArrayBuffer(4), wrongLength,
     frame({ width: 0 }), frame({ height: true }), frame({ format: "png" }),
     frame({ frameId: -1 }), frame({ type: "heartbeat" })]) {
-    app.ws.deliver(buffer);
+    app.deliverFrame(buffer);
     assert.equal(app.elements.get("screenImage").src, firstUrl);
   }
   assert.equal(app.blobs.size, 1);
@@ -226,11 +259,11 @@ test("invalid binary packets leave the displayed frame intact", () => {
 
 test("frames from absent, other or ended sessions are ignored", () => {
   const app = consoleApp();
-  app.ws.deliver(frame());
+  app.deliverFrame(frame());
   app.start();
-  app.ws.deliver(frame({ sessionId: "other" }));
+  app.deliverFrame(frame({ sessionId: "other" }));
   app.ws.deliver(JSON.stringify({ type: "session_end", sessionId: "session", reason: "user_closed" }));
-  app.ws.deliver(frame());
+  app.deliverFrame(frame());
   assert.equal(app.blobs.size, 0);
   assert.equal(app.elements.get("screenImage").hidden, true);
 });
@@ -238,14 +271,14 @@ test("frames from absent, other or ended sessions are ignored", () => {
 test("object URLs are released on replacement, session end and disconnect", () => {
   const app = consoleApp();
   app.start();
-  app.ws.deliver(frame());
-  app.ws.deliver(frame({ frameId: 2 }));
+  app.deliverFrame(frame());
+  app.deliverFrame(frame({ frameId: 2 }));
   assert.deepEqual(app.revoked, ["blob:frame-1"]);
   app.ws.deliver(JSON.stringify({ type: "session_end", sessionId: "session", reason: "user_closed" }));
   assert.deepEqual(app.revoked, ["blob:frame-1", "blob:frame-2"]);
   assert.equal(app.elements.get("screenImage").src, undefined);
   app.start();
-  app.ws.deliver(frame());
+  app.deliverFrame(frame());
   app.ws.onclose();
   assert.deepEqual(app.revoked, ["blob:frame-1", "blob:frame-2", "blob:frame-3"]);
   assert.equal(vm.runInContext("state.sessionId", app.scope), "");
@@ -256,7 +289,7 @@ test("events from a replaced socket cannot clear the new session", () => {
   vm.runInContext("connectConsoleWs();", app.scope);
   const current = vm.runInContext("state.ws", app.scope);
   app.start(current, "new-session");
-  current.deliver(frame({ sessionId: "new-session" }));
+  app.deliverFrame(frame({ sessionId: "new-session" }));
   app.ws.onclose();
   app.ws.deliver(JSON.stringify({ type: "session_end", reason: "old-socket" }));
   assert.equal(vm.runInContext("state.sessionId", app.scope), "new-session");
@@ -297,13 +330,13 @@ test("logout clears local credentials and reports an unconfirmed server revocati
 
 test("three sessions keep separate frames and closing A preserves B", () => {
   const app = consoleApp();
-  for (const id of ["A", "B", "C"]) { app.start(app.ws, id); app.ws.deliver(frame({sessionId: id})); }
+  for (const id of ["A", "B", "C"]) { app.start(app.ws, id); app.deliverFrame(frame({sessionId: id})); }
   vm.runInContext("selectSession('B')", app.scope);
   const before = app.elements.get("screenImage").src;
   app.ws.deliver(JSON.stringify({type: "session_end", sessionId: "A", reason: "closed"}));
   assert.equal(app.elements.get("screenImage").src, before);
   assert.equal(vm.runInContext("state.sessions.size", app.scope), 2);
-  app.ws.deliver(frame({sessionId: "C", frameId: 2}));
+  app.deliverFrame(frame({sessionId: "C", frameId: 2}));
   assert.equal(app.elements.get("screenImage").src, before);
   assert.equal(app.revoked.length, 2);
 });

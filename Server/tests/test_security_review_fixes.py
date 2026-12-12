@@ -317,7 +317,7 @@ def test_streaming_budget_has_independent_frame_and_byte_limits(monkeypatch):
     assert budget.accept(100)
 
 
-def test_excess_screen_frames_close_device_and_end_session(
+def test_first_plaintext_screen_frame_closes_device_and_ends_session(
     client, owner_token, auth_headers, monkeypatch
 ):
     client.app.state.settings.max_screen_frames_per_second = 1
@@ -351,11 +351,9 @@ def test_excess_screen_frames_close_device_and_end_session(
         ).encode()
         frame = len(header).to_bytes(4, "little") + header + b"\xff\xd8\xff\xd9"
         peer.send_bytes(frame)
-        assert ws.receive_bytes() == frame
-        peer.send_bytes(frame)
         with pytest.raises(WebSocketDisconnect) as error:
             peer.receive_json()
-        assert error.value.code == 4429
+        assert error.value.code == 4400
         assert ws.receive_json()["type"] == "session_end"
         assert not client.app.state.ws_manager.session_routes
 

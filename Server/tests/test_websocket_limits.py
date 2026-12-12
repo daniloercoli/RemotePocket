@@ -168,17 +168,14 @@ def test_console_binary_messages_cannot_bypass_control_budget(
         assert_control_limited(ws)
 
 
-def test_device_frames_use_their_own_budget(client, auth_headers, local_clock):
+def test_legacy_frames_cannot_bypass_device_control_budget(client, auth_headers, local_clock):
     device = register_device(client, auth_headers)
     client.app.state.settings.rate_limit_ws_control_per_second = 1
     with device_socket(client, device) as peer:
         peer.receive_json()
         peer.send_json({"type": "heartbeat"})
         assert peer.receive_json()["type"] == "heartbeat_ack"
-        for _ in range(2):
-            peer.send_bytes(b"invalid frame")
-            assert peer.receive_json()["code"] == "INVALID_SCREEN_FRAME"
-        peer.send_json({"type": "heartbeat"})
+        peer.send_bytes(b"invalid frame")
         assert_control_limited(peer)
 
 

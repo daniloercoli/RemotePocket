@@ -6,9 +6,41 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import EmailStr, Field, TypeAdapter, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    TypeAdapter,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
+
+
+class WebRTCIceServer(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    urls: list[str] | str
+    username: str | None = Field(default=None, max_length=256)
+    credential: str | None = Field(default=None, max_length=512, repr=False)
+
+    @model_validator(mode="after")
+    def validate_ice_server(self):
+        urls = [self.urls] if isinstance(self.urls, str) else self.urls
+        if not 1 <= len(urls) <= 8:
+            raise ValueError("An ICE server requires between one and eight URLs")
+        for url in urls:
+            scheme, separator, destination = url.partition(":")
+            if (
+                scheme not in {"stun", "stuns", "turn", "turns"}
+                or not separator
+                or not destination
+                or len(url) > 1024
+                or any(character.isspace() for character in url)
+                or "@" in destination
+            ):
+                raise ValueError("Invalid ICE server URL")
+        return self
 
 
 class Settings(BaseSettings):
@@ -86,6 +118,13 @@ class Settings(BaseSettings):
     rate_limit_ws_control_per_second: int = Field(default=30, ge=1, le=300)
     max_screen_frames_per_second: int = Field(default=30, ge=1, le=60)
     max_screen_bytes_per_second: int = Field(default=10_000_000, ge=1, le=100_000_000)
+    webrtc_ice_servers: list[WebRTCIceServer] = Field(
+        default_factory=list, max_length=8, repr=False
+    )
+    webrtc_ice_transport_policy: Literal["all", "relay"] = "all"
+    webrtc_turn_urls: list[str] = Field(default_factory=list, max_length=8)
+    webrtc_turn_secret: str = Field(default="", repr=False)
+    webrtc_turn_ttl_seconds: int = Field(default=600, ge=60, le=3600)
     monitoring_token: str = Field(default="", repr=False)
 
     # Phase 2: Reliability & Monitoring
@@ -126,6 +165,28 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self):
+        if bool(self.webrtc_turn_urls) != bool(self.webrtc_turn_secret):
+            raise ValueError(
+                "TURN URLs and a shared secret must be configured together"
+            )
+        if self.webrtc_turn_secret and len(self.webrtc_turn_secret) < 32:
+            raise ValueError("The TURN shared secret must have at least 32 characters")
+        for url in self.webrtc_turn_urls:
+            if not url.startswith(("turn:", "turns:")):
+                raise ValueError("Ephemeral TURN URLs must use turn or turns")
+            WebRTCIceServer(urls=url)
+        if (
+            self.webrtc_ice_transport_policy == "relay"
+            and not self.webrtc_turn_urls
+            and not any(
+                url.startswith(("turn:", "turns:"))
+                for server in self.webrtc_ice_servers
+                for url in (
+                    [server.urls] if isinstance(server.urls, str) else server.urls
+                )
+            )
+        ):
+            raise ValueError("The relay ICE policy requires a TURN server")
         if (
             max(
                 self.login_window_minutes,

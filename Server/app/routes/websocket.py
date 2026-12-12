@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -12,14 +13,14 @@ from app.audit import write_audit
 from app.auth_service import AuthService
 from app.authentication import authenticate_user
 from app.device_auth import DeviceChallenges, verify_proof
+from app.e2ee import LEASE_SECONDS, PROTOCOL
+from app.webrtc_config import ice_configuration
 from app.models import Device, RemoteSession, User
 from app.rate_limiting import enforce_limit
 from app.routes.devices import publish_device, serialize_device
-from app.screen_frames import parse_screen_frame_header
 from app.security import generate_id, hash_secret
 from app.timeutils import utc_now
 from app.websocket_limits import (
-    FrameBudget,
     WebSocketRateLimiter,
     allow_control,
     allow_upgrade,
@@ -30,6 +31,131 @@ from app.websocket_validation import parse_control
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["websocket"])
 AUTH_RECHECK_SECONDS = 1
+
+
+async def _expire_sessions(db, websocket, *, device_id=None, connection_id=None):
+    for route in list(websocket.app.state.ws_manager.session_routes.values()):
+        if (device_id is not None and route.device_id != device_id) or (
+            connection_id is not None and route.console_connection_id != connection_id
+        ):
+            continue
+        reason = route.expiry_reason()
+        if reason:
+            await _end_sessions(db, websocket, [route.session_id], reason)
+
+
+def _authorized_route(db, websocket, session_id, *, device_id=None, connection_id=None):
+    manager = websocket.app.state.ws_manager
+    route = manager.get_route(session_id)
+    if route is None or route.expiry_reason():
+        return None
+    if (device_id is not None and route.device_id != device_id) or (
+        connection_id is not None and route.console_connection_id != connection_id
+    ):
+        return None
+    session = db.get(RemoteSession, session_id, populate_existing=True)
+    device = db.get(Device, route.device_id, populate_existing=True)
+    agent_socket = manager.device_connections.get(route.device_id)
+    console = manager.console_connections.get(route.console_connection_id)
+    if (
+        session is None
+        or session.status != "in_session"
+        or session.device_id != route.device_id
+        or session.console_connection_id != route.console_connection_id
+        or device is None
+        or device.revoked_at is not None
+        or agent_socket is None
+        or getattr(agent_socket.state, "e2ee_protocol", None) != PROTOCOL
+        or console is None
+        or session.owner_id != console.owner_id
+        or device.owner_id != console.owner_id
+        or authenticate_user(
+            db, _bearer_token(console.websocket) or "", websocket.app.state.settings
+        )
+        is None
+    ):
+        return None
+    return route
+
+
+async def _e2ee_control(db, websocket, message, *, device_id=None, connection_id=None):
+    """Route public signaling; the endpoints alone decide whether a signature is trusted."""
+    manager = websocket.app.state.ws_manager
+    session_id = message["sessionId"]
+    route = _authorized_route(
+        db, websocket, session_id, device_id=device_id, connection_id=connection_id
+    )
+    if route is None:
+        db.rollback()
+        await websocket.send_json(
+            {
+                "type": "session_error",
+                "sessionId": session_id,
+                "code": "SESSION_NOT_AUTHORIZED",
+            }
+        )
+        return
+    if message["type"] == "heartbeat":
+        now = time.monotonic()
+        if device_id is not None:
+            route.last_device_heartbeat = now
+        else:
+            route.last_console_heartbeat = now
+        db.get(RemoteSession, session_id).last_heartbeat_at = utc_now()
+        db.commit()
+        await websocket.send_json(
+            {
+                "type": "heartbeat_ack",
+                "source": "backend",
+                "sessionId": session_id,
+                "leaseSeconds": LEASE_SECONDS,
+            }
+        )
+        return
+    if message["type"] == "e2ee_signal":
+        context = (message["browserKeyId"], message["nonce"], message["offerHash"])
+        is_offer = device_id is None and message["kind"] == "offer"
+        valid = message["deviceId"] == route.device_id and (
+            (is_offer and route.offer_context is None)
+            or (
+                device_id is not None
+                and message["kind"] == "answer"
+                and route.offer_context == context
+                and not route.answer_received
+            )
+        )
+        if valid:
+            if is_offer:
+                route.offer_context = context
+            else:
+                route.answer_received = True
+            db.rollback()
+            delivered = (
+                await manager.forward_to_device_by_session(session_id, message)
+                if is_offer
+                else await manager.forward_to_console_by_session(session_id, message)
+            )
+            if not delivered:
+                await _end_sessions(
+                    db, websocket, [session_id], "e2ee_peer_unavailable"
+                )
+            return
+    elif message["type"] == "e2ee_ready" and route.answer_received:
+        was_ready = route.ready
+        if device_id is not None:
+            route.device_ready = True
+        else:
+            route.console_ready = True
+        db.rollback()
+        if route.ready and not was_ready:
+            ready = {"type": "e2ee_ready", "sessionId": session_id}
+            await manager.send_to_device(route.device_id, ready)
+            await manager.send_to_console(route.console_connection_id, ready)
+        return
+    db.rollback()
+    await websocket.send_json(
+        {"type": "session_error", "sessionId": session_id, "code": "INVALID_E2EE_STATE"}
+    )
 
 
 def _bearer_token(websocket: WebSocket) -> str | None:
@@ -119,7 +245,7 @@ async def _serve_device(websocket: WebSocket, db: Session):
     device_id = websocket.query_params.get("device_id")
     token = _bearer_token(websocket)
     wake_reported = False
-    frame_budget = FrameBudget(websocket.app.state.settings)
+    websocket.state.e2ee_protocol = None
     control_limiter = WebSocketRateLimiter(
         websocket.app.state.settings.rate_limit_ws_control_per_second
     )
@@ -149,6 +275,7 @@ async def _serve_device(websocket: WebSocket, db: Session):
         logger.info(f"Device WebSocket accepted: device_id={device_id}")
 
         device.status = "online"
+        device.capabilities_json = {}
         device.last_seen_at = utc_now()
         write_audit(db, "device_online", owner_id=device.owner_id, device_id=device.id)
         db.commit()
@@ -165,52 +292,33 @@ async def _serve_device(websocket: WebSocket, db: Session):
 
         while True:
             db.rollback()
-            incoming = await websocket.receive()
+            try:
+                incoming = await asyncio.wait_for(
+                    websocket.receive(), timeout=AUTH_RECHECK_SECONDS
+                )
+            except TimeoutError:
+                incoming = None
             if manager.device_connections.get(device_id) is not websocket:
                 break
-            if incoming["type"] == "websocket.disconnect":
+            if incoming is not None and incoming["type"] == "websocket.disconnect":
                 raise WebSocketDisconnect(incoming.get("code", 1000))
 
-            payload = incoming.get("bytes")
-            if payload is not None:
-                if not frame_budget.accept(len(payload)):
-                    await websocket.close(code=4429, reason="screen_rate_limit")
-                    break
-                try:
-                    header = parse_screen_frame_header(payload)
-                except ValueError:
-                    await websocket.send_json(
-                        {
-                            "type": "error_event",
-                            "code": "INVALID_SCREEN_FRAME",
-                            "message": "Frame binario non valido",
-                        }
-                    )
-                    continue
-                session_id = header["sessionId"]
-                route = manager.get_route(session_id)
-                if route is None or route.device_id != device_id:
-                    await websocket.send_json(
-                        {
-                            "type": "session_error",
-                            "sessionId": session_id,
-                            "code": "SESSION_NOT_AUTHORIZED",
-                            "message": "Sessione non valida",
-                        }
-                    )
-                    continue
-                await manager.forward_to_console_by_session(session_id, payload)
-                continue
-
-            # Binary frames use the live route; only control messages need database state.
-            if not await allow_control(
+            if incoming is not None and not await allow_control(
                 websocket, "ws-device-control", device_id, control_limiter
             ):
+                break
+            # Screen contents belong exclusively to the authenticated DTLS channel.
+            # Close legacy agents rather than offer a plaintext compatibility path.
+            if incoming is not None and incoming.get("bytes") is not None:
+                await websocket.close(code=4400, reason="e2ee_required")
                 break
             device = db.get(Device, device_id, populate_existing=True)
             if device is None or device.revoked_at is not None:
                 await websocket.close(code=4401)
                 break
+            await _expire_sessions(db, websocket, device_id=device_id)
+            if incoming is None:
+                continue
             device.last_seen_at = utc_now()
             try:
                 message = parse_control(incoming.get("text", ""), device=True)
@@ -226,8 +334,10 @@ async def _serve_device(websocket: WebSocket, db: Session):
             message_type = message.get("type")
             session_id = message.get("sessionId")
             if session_id:
-                route = manager.get_route(session_id)
-                if route is None or route.device_id != device.id:
+                route = _authorized_route(
+                    db, websocket, session_id, device_id=device.id
+                )
+                if route is None:
                     await websocket.send_json(
                         {"type": "session_error", "code": "SESSION_NOT_AUTHORIZED"}
                     )
@@ -242,8 +352,21 @@ async def _serve_device(websocket: WebSocket, db: Session):
                     payload={"reason": message["reason"]},
                 )
                 db.commit()
+                await _end_sessions(
+                    db,
+                    websocket,
+                    [
+                        route.session_id
+                        for route in list(manager.session_routes.values())
+                        if route.device_id == device.id
+                    ],
+                    message["reason"],
+                )
             elif message_type == "device_hello":
                 device.capabilities_json = message.get("capabilities") or {}
+                websocket.state.e2ee_protocol = device.capabilities_json.get(
+                    "e2eeProtocol"
+                )
                 if message.get("wake") and not wake_reported:
                     write_audit(
                         db,
@@ -263,12 +386,11 @@ async def _serve_device(websocket: WebSocket, db: Session):
                         "serverTime": utc_now().isoformat() + "Z",
                     }
                 )
+            elif message_type in {"e2ee_signal", "e2ee_ready"} or (
+                message_type == "heartbeat" and session_id
+            ):
+                await _e2ee_control(db, websocket, message, device_id=device.id)
             elif message_type == "heartbeat":
-                session_id = message.get("sessionId")
-                if session_id:
-                    session = db.get(RemoteSession, session_id)
-                    if session:
-                        session.last_heartbeat_at = utc_now()
                 db.commit()
                 await websocket.send_json(
                     {"type": "heartbeat_ack", "source": "backend"}
@@ -277,6 +399,10 @@ async def _serve_device(websocket: WebSocket, db: Session):
                 await manager.forward_to_console_by_session(
                     message.get("sessionId"), message
                 )
+                if message["code"].startswith("E2EE_"):
+                    await _end_sessions(
+                        db, websocket, [message["sessionId"]], "e2ee_failed"
+                    )
             elif message_type == "session_end":
                 session = db.get(RemoteSession, message.get("sessionId"))
                 if session and session.status == "in_session":
@@ -394,6 +520,7 @@ async def _serve_console(websocket: WebSocket, db: Session):
                 )
                 await websocket.close(code=4401)
                 break
+            await _expire_sessions(db, websocket, connection_id=connection_id)
             if incoming is None:
                 continue
             try:
@@ -405,7 +532,11 @@ async def _serve_console(websocket: WebSocket, db: Session):
                 continue
             message_type = message.get("type")
 
-            if message_type == "heartbeat":
+            if message_type in {"e2ee_signal", "e2ee_ready"} or (
+                message_type == "heartbeat" and message.get("sessionId")
+            ):
+                await _e2ee_control(db, websocket, message, connection_id=connection_id)
+            elif message_type == "heartbeat":
                 await websocket.send_json(
                     {"type": "heartbeat_ack", "source": "backend"}
                 )
@@ -467,36 +598,6 @@ async def _serve_console(websocket: WebSocket, db: Session):
                     await _handle_session_start(
                         db, websocket, user, connection_id, message, challenges
                     )
-            elif message_type in {
-                "input_tap",
-                "input_swipe",
-                "input_global_action",
-                "input_text",
-            }:
-                session_id = message.get("sessionId")
-                session = db.get(RemoteSession, session_id)
-                if (
-                    session is None
-                    or session.owner_id != user.id
-                    or session.status != "in_session"
-                    or session.console_connection_id != connection_id
-                ):
-                    logger.warning(
-                        f"Input message rejected: session_id={session_id}, type={message_type}"
-                    )
-                    await websocket.send_json(
-                        {
-                            "type": "session_error",
-                            "sessionId": session_id,
-                            "code": "SESSION_NOT_AUTHORIZED",
-                            "message": "Sessione non valida",
-                        }
-                    )
-                    continue
-                logger.debug(
-                    f"Forwarding input {message_type} to device: session_id={session_id}"
-                )
-                await manager.forward_to_device_by_session(session_id, message)
             elif message_type == "session_end":
                 session = db.get(RemoteSession, message.get("sessionId"))
                 if (
@@ -643,6 +744,16 @@ async def _handle_session_start(
             }
         )
         return
+    agent_socket = manager.device_connections.get(device.id)
+    if (
+        agent_socket is None
+        or getattr(agent_socket.state, "e2ee_protocol", None) != PROTOCOL
+    ):
+        db.rollback()
+        await websocket.send_json(
+            {"type": "session_error", "deviceId": device.id, "code": "E2EE_REQUIRED"}
+        )
+        return
     server_proof = (
         verify_proof(
             device.access_auth_stored_key,
@@ -717,9 +828,17 @@ async def _handle_session_start(
     db.commit()
 
     manager.bind_session(session.id, device.id, connection_id)
+    configuration = ice_configuration(websocket.app.state.settings, session.id)
     delivered = await manager.send_to_device(
         device.id,
-        {"type": "session_start", "sessionId": session.id, "requestedBy": "owner"},
+        {
+            "type": "session_start",
+            "sessionId": session.id,
+            "deviceId": device.id,
+            "requestedBy": "owner",
+            "e2eeState": "negotiating",
+            **configuration,
+        },
     )
     if not delivered:
         await _end_sessions(
@@ -749,5 +868,7 @@ async def _handle_session_start(
             "deviceId": device.id,
             "status": "in_session",
             "serverProof": server_proof,
+            "e2eeState": "negotiating",
+            **configuration,
         }
     )

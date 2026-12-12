@@ -58,6 +58,19 @@ def client(database_url):
     )
     app = create_app(settings)
     with TestClient(app) as test_client:
+        simulated_agents = set()
+        test_client._e2ee_test_agents = simulated_agents
+        original_connect = app.state.ws_manager.connect_device
+
+        async def connect(device_id, websocket):
+            connected = await original_connect(device_id, websocket)
+            if connected and device_id in simulated_agents:
+                # Existing authorization/limit tests simulate an already compatible
+                # agent. Explicit e2ee=False tests exercise the real hello bootstrap.
+                websocket.state.e2ee_protocol = "rp-e2ee-v1"
+            return connected
+
+        app.state.ws_manager.connect_device = connect
         yield test_client
 
 
@@ -88,7 +101,11 @@ def create_reset_token(client: TestClient, username: str) -> str:
 
 
 def register_device(
-    client: TestClient, auth_headers: dict[str, str], *, name: str = "Pixel test"
+    client: TestClient,
+    auth_headers: dict[str, str],
+    *,
+    name: str = "Pixel test",
+    e2ee: bool = True,
 ):
     pairing_response = client.post("/api/pairing-codes", headers=auth_headers)
     assert pairing_response.status_code == 200
@@ -103,6 +120,8 @@ def register_device(
         },
     )
     assert device_response.status_code == 200
+    if e2ee and hasattr(client, "_e2ee_test_agents"):
+        client._e2ee_test_agents.add(device_response.json()["device_id"])
     return device_response.json()
 
 

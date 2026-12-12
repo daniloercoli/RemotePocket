@@ -10,6 +10,8 @@ import android.provider.Settings
 import android.widget.*
 import com.aetnagroup.mydesk.storage.DeviceConfig
 import com.aetnagroup.mydesk.storage.DeviceConfigStore
+import com.aetnagroup.mydesk.storage.E2eeIdentityStore
+import com.aetnagroup.mydesk.storage.E2eeTrustStore
 import okhttp3.*
 import com.aetnagroup.mydesk.network.validatedBackendUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -32,11 +34,16 @@ class MainActivity : Activity() {
     private lateinit var wakeStatus: TextView
     private lateinit var configurationStatus: TextView
     private lateinit var retryConfiguration: Button
+    private lateinit var identityStatus: TextView
+    private lateinit var consoleTrustStatus: TextView
+    private var consentDialog: AlertDialog? = null
+    private var consentDialogId: String? = null
     private var rendering = false
     private var resumed = false
     private var connectionPrompt = ManualConnectionPrompt()
     private var connectionDialog: AlertDialog? = null
     private val listener: (AgentController.State) -> Unit = { renderState(it) }
+    private val consentListener: (E2eeConsentController.Request?) -> Unit = { renderConsent(it) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +88,14 @@ class MainActivity : Activity() {
         statusText = TextView(this).also { root.addView(it) }
         wakeStatus = TextView(this).also { root.addView(it) }
         pauseButton = button(R.string.pause_control) { AgentController.pause(this) }
+        text(R.string.e2ee_identity_title)
+        identityStatus = TextView(this).apply { setTextIsSelectable(true); root.addView(this) }
+        consoleTrustStatus = TextView(this).apply { setTextIsSelectable(true); root.addView(this) }
+        button(R.string.e2ee_revoke_consoles) {
+            AlertDialog.Builder(this).setMessage(R.string.e2ee_revoke_confirmation)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ -> AgentController.revokeConsoleTrust(this); renderIdentity() }.show()
+        }
         button(R.string.remove_configuration) {
             AlertDialog.Builder(this).setMessage(R.string.remove_confirmation)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -88,15 +103,20 @@ class MainActivity : Activity() {
         }
         setContentView(ScrollView(this).apply { addView(root) })
     }
-    override fun onStart() { super.onStart(); AgentController.observe(listener) }
-    override fun onResume() { super.onResume(); resumed = true; AgentController.refresh(this) }
+    override fun onStart() { super.onStart(); AgentController.observe(listener); E2eeConsentController.observe(consentListener) }
+    override fun onResume() {
+        super.onResume(); resumed = true; AgentController.refresh(this)
+        renderConsent(E2eeConsentController.pending)
+    }
     override fun onPause() {
         resumed = false
         dismissConnectionDialog()
+        dismissConsentDialog()
         super.onPause()
     }
     override fun onStop() {
         AgentController.remove(listener)
+        E2eeConsentController.remove(consentListener)
         if (!isChangingConfigurations) connectionPrompt.leaveApp()
         super.onStop()
     }
@@ -139,7 +159,57 @@ class MainActivity : Activity() {
         val sms = if (checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED)
             getString(R.string.permission_granted) else getString(R.string.permission_missing)
         wakeStatus.text = getString(R.string.wake_status, channel, sms)
+        renderIdentity()
         updateConnectionDialog(store)
+    }
+
+    private fun renderIdentity() {
+        val config = DeviceConfigStore(this).load()
+        if (config == null) {
+            identityStatus.setText(R.string.e2ee_identity_unpaired)
+            consoleTrustStatus.text = ""
+            return
+        }
+        try {
+            identityStatus.text = getString(R.string.e2ee_device_fingerprint,
+                E2eeIdentityStore(config.deviceId).fingerprint.chunked(4).joinToString(" "))
+            val trusted = E2eeTrustStore(this, config.deviceId).fingerprints()
+            consoleTrustStatus.text = if (trusted.isEmpty()) getString(R.string.e2ee_no_console) else
+                getString(R.string.e2ee_trusted_consoles, trusted.joinToString("\n") { it.chunked(4).joinToString(" ") })
+        } catch (_: Exception) {
+            identityStatus.setText(R.string.e2ee_identity_unavailable)
+            consoleTrustStatus.text = ""
+        }
+    }
+
+    private fun renderConsent(request: E2eeConsentController.Request?) {
+        if (request == null) { dismissConsentDialog(); renderIdentity(); return }
+        if (!resumed || isFinishing || isDestroyed) return
+        if (consentDialogId == request.id) return
+        dismissConsentDialog()
+        dismissConnectionDialog()
+        consentDialogId = request.id
+        consentDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.e2ee_approve_title)
+            .setMessage(getString(R.string.e2ee_approve_message,
+                request.browserFingerprint.chunked(4).joinToString(" "),
+                request.deviceFingerprint.chunked(4).joinToString(" ")))
+            .setPositiveButton(R.string.e2ee_approve) { _, _ -> E2eeConsentController.respond(request.id, true) }
+            .setNegativeButton(R.string.e2ee_reject) { _, _ -> E2eeConsentController.respond(request.id, false) }
+            .setOnCancelListener { E2eeConsentController.respond(request.id, false) }
+            .create().also { dialog ->
+                dialog.setOnDismissListener {
+                    if (consentDialog === dialog) { consentDialog = null; consentDialogId = null }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun dismissConsentDialog() {
+        val dialog = consentDialog
+        consentDialog = null
+        consentDialogId = null
+        dialog?.dismiss()
     }
 
     private fun updateConnectionDialog(store: DeviceConfigStore) {

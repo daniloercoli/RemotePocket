@@ -26,12 +26,14 @@ function app() {
     localStorage:{getItem(){},setItem(){},removeItem(){}},
     setInterval(){},setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},
     URL:{revokeObjectURL(){}},
+    RemotePocketE2EE:{identity:async()=>({browserId:'a'.repeat(64),publicKeySpki:'public'}),getPin:async()=>'b'.repeat(64),
+      Session:class {async start(){} close(){} }},
   });
   for (const file of ['device-auth.js','console.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/static',file),'utf8'),scope);
   }
   const run = code => vm.runInContext(code,scope);
-  run("state.token='owner'; connectConsoleWs()");
+  run("state.token='header.eyJzdWIiOiJvd25lciJ9.signature'; connectConsoleWs()");
   const ws = run('state.ws');
   async function start(password='caffè☕🔒device') {
     $('devicePassword').value=password;

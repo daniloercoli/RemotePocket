@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import struct
 
-from fastapi.testclient import TestClient
 import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
-from tests.conftest import request_session, register_device
+from tests.conftest import register_device, request_session
 
 
 JPEG_BYTES = b"\xff\xd8\x00\xfe\xff\xd9"
@@ -55,7 +56,7 @@ def test_device_websocket_marks_device_online_and_offline(
 
 
 @pytest.mark.parametrize("token_source", ["bootstrap", "login", "refresh"])
-def test_console_starts_session_and_relays_messages(
+def test_password_gate_opens_signaling_but_never_relays_plaintext_controls(
     client: TestClient,
     auth_headers: dict[str, str],
     owner_token: str,
@@ -107,9 +108,7 @@ def test_console_starts_session_and_relays_messages(
                     "screenHeight": 200,
                 }
             )
-            relayed_tap = device_ws.receive_json()
-            assert relayed_tap["type"] == "input_tap"
-            assert relayed_tap["x"] == 10
+            assert console_ws.receive_json()["code"] == "INVALID_MESSAGE"
 
             swipe = {
                 "type": "input_swipe",
@@ -119,25 +118,18 @@ def test_console_starts_session_and_relays_messages(
                 "durationMs": 450,
             }
             console_ws.send_json(swipe)
-            assert device_ws.receive_json() == swipe
+            assert console_ws.receive_json()["code"] == "INVALID_MESSAGE"
             quick_settings = {
                 "type": "input_global_action",
                 "sessionId": session_id,
                 "action": "QUICK_SETTINGS",
             }
             console_ws.send_json(quick_settings)
-            assert device_ws.receive_json() == quick_settings
+            assert console_ws.receive_json()["code"] == "INVALID_MESSAGE"
 
-            payload = binary_frame(session_id)
-            device_ws.send_bytes(payload)
-            assert console_ws.receive_bytes() == payload
-
-            # Text control messages and successive binary frames share the socket.
+            # Acknowledgement must be next: no rejected command reached the agent.
             device_ws.send_json({"type": "heartbeat", "sessionId": session_id})
             assert device_ws.receive_json()["type"] == "heartbeat_ack"
-            next_payload = binary_frame(session_id, frameId=2)
-            device_ws.send_bytes(next_payload)
-            assert console_ws.receive_bytes() == next_payload
 
             console_ws.send_json(
                 {
@@ -150,33 +142,18 @@ def test_console_starts_session_and_relays_messages(
             assert ended_for_device["type"] == "session_end"
             assert ended_for_device["reason"] == "user_closed"
 
-            device_ws.send_bytes(payload)
-            assert device_ws.receive_json()["code"] == "SESSION_NOT_AUTHORIZED"
+            assert console_ws.receive_json()["type"] == "session_end"
 
 
 @pytest.mark.parametrize(
     "payload",
     [
         b"",
-        b"\x01\x00\x00",
-        struct.pack("<I", 0) + JPEG_BYTES,
-        struct.pack("<I", 16 * 1024 + 1) + b" " * (16 * 1024 + 1) + JPEG_BYTES,
-        struct.pack("<I", 1000) + b"{}" + JPEG_BYTES,
-        struct.pack("<I", 2) + b"{}",  # No JPEG payload.
-        struct.pack("<I", 1) + b"\xff" + JPEG_BYTES,
-        struct.pack("<I", 1) + b"{" + JPEG_BYTES,
-        struct.pack("<I", 2) + b"[]" + JPEG_BYTES,
-        struct.pack("<I", 4001) + b"[" * 2000 + b"0" + b"]" * 2000 + JPEG_BYTES,
-        binary_frame("session", type="heartbeat"),
-        binary_frame("session", format="png"),
-        binary_frame(""),
-        binary_frame("session", sessionId=[]),
-        binary_frame("session", width=0),
-        binary_frame("session", height=True),
-        binary_frame("session", frameId=-1),
+        b"invalid frame",
+        binary_frame("session"),
     ],
 )
-def test_invalid_binary_frame_does_not_disconnect_device(client, auth_headers, payload):
+def test_every_websocket_binary_payload_closes_legacy_agent(client, auth_headers, payload):
     device = register_device(client, auth_headers)
     with client.websocket_connect(
         f"/device/ws?device_id={device['device_id']}",
@@ -184,12 +161,13 @@ def test_invalid_binary_frame_does_not_disconnect_device(client, auth_headers, p
     ) as device_ws:
         assert device_ws.receive_json()["type"] == "device_registered"
         device_ws.send_bytes(payload)
-        assert device_ws.receive_json()["code"] == "INVALID_SCREEN_FRAME"
-        device_ws.send_json({"type": "heartbeat"})
-        assert device_ws.receive_json()["type"] == "heartbeat_ack"
+        with pytest.raises(WebSocketDisconnect) as error:
+            device_ws.receive_json()
+        assert error.value.code == 4400
+        assert error.value.reason == "e2ee_required"
 
 
-def test_device_cannot_inject_frames_into_another_devices_session(
+def test_plaintext_frame_rejection_does_not_end_another_devices_session(
     client, auth_headers, owner_token
 ):
     target = register_device(client, auth_headers)
@@ -214,11 +192,13 @@ def test_device_cannot_inject_frames_into_another_devices_session(
         session_id = target_ws.receive_json()["sessionId"]
         assert console_ws.receive_json()["type"] == "session_started"
         other_ws.send_bytes(binary_frame(session_id, frameId=999))
-        assert other_ws.receive_json()["code"] == "SESSION_NOT_AUTHORIZED"
+        with pytest.raises(WebSocketDisconnect):
+            other_ws.receive_json()
 
-        payload = binary_frame(session_id)
-        target_ws.send_bytes(payload)
-        assert console_ws.receive_bytes() == payload
+        target_ws.send_json({"type": "heartbeat", "sessionId": session_id})
+        assert target_ws.receive_json()["type"] == "heartbeat_ack"
+        console_ws.send_json({"type": "session_end", "sessionId": session_id})
+        assert target_ws.receive_json()["type"] == "session_end"
 
 
 def test_screen_frames_require_binary_messages(client, auth_headers):

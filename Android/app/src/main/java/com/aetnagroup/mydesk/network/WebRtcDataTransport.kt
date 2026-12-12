@@ -1,0 +1,179 @@
+package com.aetnagroup.mydesk.network
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import org.webrtc.DataChannel
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+
+/** Native WebRTC owns ICE, DTLS and SCTP. No screen or input passes through signaling. */
+internal class WebRtcDataTransport(
+    context: Context,
+    iceServers: List<PeerConnection.IceServer>,
+    private val label: String,
+    private val onAnswer: (String) -> Unit,
+    private val onOpen: () -> Unit,
+    private val onInput: (String) -> Unit,
+    private val onFailure: (String) -> Unit,
+    relayOnly: Boolean = false,
+) {
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var closed = false
+    private val failureQueued = AtomicBoolean(false)
+    private val queuedInputMessages = AtomicInteger(0)
+    private val queuedInputBytes = AtomicInteger(0)
+    private var answerPublished = false
+    private var opened = false
+    private var channel: DataChannel? = null
+    private val factory: PeerConnectionFactory
+    private val peer: PeerConnection
+
+    init {
+        initialize(context)
+        factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
+        val configuration = PeerConnection.RTCConfiguration(iceServers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
+            if (relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
+        }
+        peer = factory.createPeerConnection(configuration, object : PeerConnection.Observer {
+            override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
+            override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+            override fun onIceCandidate(candidate: IceCandidate) = Unit // Candidates are authenticated in the complete SDP.
+            override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
+            override fun onAddStream(stream: MediaStream) { fail("unexpected_media") }
+            override fun onRemoveStream(stream: MediaStream) = Unit
+            override fun onRenegotiationNeeded() = Unit
+            override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+                if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.DISCONNECTED ||
+                    state == PeerConnection.IceConnectionState.CLOSED) fail("peer_disconnected")
+            }
+            override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
+                if (state == PeerConnection.PeerConnectionState.FAILED || state == PeerConnection.PeerConnectionState.DISCONNECTED ||
+                    state == PeerConnection.PeerConnectionState.CLOSED) fail("peer_disconnected")
+            }
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+                if (state == PeerConnection.IceGatheringState.COMPLETE) main.post { publishAnswer() }
+            }
+            override fun onDataChannel(value: DataChannel) {
+                main.post {
+                    if (closed) { value.close(); value.dispose(); return@post }
+                    if (channel != null || value.label() != label) {
+                        value.close(); value.dispose(); fail("unexpected_channel"); return@post
+                    }
+                    channel = value
+                    value.registerObserver(object : DataChannel.Observer {
+                        override fun onBufferedAmountChange(previousAmount: Long) = Unit
+                        override fun onStateChange() { main.post { channelState() } }
+                        override fun onMessage(buffer: DataChannel.Buffer) {
+                            if (closed || failureQueued.get()) return
+                            // Copy while native storage is valid; reject binary/control payloads from the browser.
+                            if (buffer.binary || buffer.data.remaining() > MAX_INPUT_BYTES) { fail("invalid_input"); return }
+                            val size = buffer.data.remaining()
+                            val messages = queuedInputMessages.incrementAndGet()
+                            val queuedBytes = queuedInputBytes.addAndGet(size)
+                            if (messages > 32 || queuedBytes > 256 * 1024) {
+                                queuedInputMessages.decrementAndGet(); queuedInputBytes.addAndGet(-size)
+                                fail("input_backpressure"); return
+                            }
+                            val bytes = ByteArray(size)
+                            buffer.data.get(bytes)
+                            main.post {
+                                try {
+                                    if (!closed && !failureQueued.get() && opened) {
+                                        val decoder = Charsets.UTF_8.newDecoder()
+                                        try { onInput(decoder.decode(ByteBuffer.wrap(bytes)).toString()) }
+                                        catch (_: Exception) { fail("invalid_input") }
+                                    }
+                                } finally { queuedInputMessages.decrementAndGet(); queuedInputBytes.addAndGet(-size) }
+                            }
+                        }
+                    })
+                    channelState()
+                }
+            }
+        }) ?: run { factory.dispose(); error("Unable to create WebRTC peer") }
+        main.postDelayed({ if (!closed && !opened) fail("peer_timeout") }, 60_000L)
+    }
+
+    fun acceptOffer(sdp: String) {
+        check(!closed)
+        peer.setRemoteDescription(observer(onSet = {
+            peer.createAnswer(observer(onCreate = { description ->
+                peer.setLocalDescription(observer(onSet = {
+                    if (peer.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) publishAnswer()
+                }), description)
+            }), MediaConstraints())
+        }), SessionDescription(SessionDescription.Type.OFFER, sdp))
+    }
+
+    private fun observer(onCreate: (SessionDescription) -> Unit = {}, onSet: () -> Unit = {}): SdpObserver = object : SdpObserver {
+        override fun onCreateSuccess(description: SessionDescription) { main.post { if (!closed) onCreate(description) } }
+        override fun onSetSuccess() { main.post { if (!closed) onSet() } }
+        override fun onCreateFailure(error: String) { fail("sdp_failure") }
+        override fun onSetFailure(error: String) { fail("sdp_failure") }
+    }
+
+    private fun publishAnswer() {
+        if (closed || answerPublished) return
+        val description = peer.localDescription ?: return
+        if (description.type != SessionDescription.Type.ANSWER) return
+        answerPublished = true
+        onAnswer(description.description)
+        channelState()
+    }
+
+    private fun channelState() {
+        if (closed) return
+        when (channel?.state()) {
+            DataChannel.State.OPEN -> if (!opened && answerPublished) { opened = true; onOpen() }
+            DataChannel.State.CLOSING, DataChannel.State.CLOSED -> fail("peer_closed")
+            else -> Unit
+        }
+    }
+
+    fun canSend(bytes: Int): Boolean = !closed && !failureQueued.get() && opened && bytes in 1..MAX_FRAME_BYTES &&
+        channel?.state() == DataChannel.State.OPEN && (channel?.bufferedAmount() ?: Long.MAX_VALUE) + bytes <= MAX_BUFFER_BYTES
+
+    fun sendBinary(bytes: ByteArray): Boolean = !closed && !failureQueued.get() && opened && channel?.state() == DataChannel.State.OPEN &&
+        channel?.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true)) == true
+
+    private fun fail(reason: String) {
+        if (!failureQueued.compareAndSet(false, true)) return
+        main.post { if (!closed) { close(); onFailure(reason) } }
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        opened = false
+        main.removeCallbacksAndMessages(null)
+        channel?.run { unregisterObserver(); close(); dispose() }
+        channel = null
+        peer.close()
+        peer.dispose()
+        factory.dispose()
+    }
+
+    companion object {
+        const val MAX_INPUT_BYTES = 65_536
+        const val MAX_FRAME_BYTES = 8 * 1024 * 1024
+        const val MAX_BUFFER_BYTES = 2L * 1024 * 1024
+        private var initialized = false
+        @Synchronized private fun initialize(context: Context) {
+            if (initialized) return
+            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext)
+                .setEnableInternalTracer(false).createInitializationOptions())
+            initialized = true
+        }
+    }
+}

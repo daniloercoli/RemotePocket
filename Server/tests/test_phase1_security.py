@@ -531,8 +531,7 @@ def test_device_cannot_end_another_device_session_and_revoke_notifies_console(
                     "durationMs": 450,
                 }
             )
-            swipe = active.receive_json()
-            assert swipe["type"] == "input_swipe" and swipe["from"] == {"x": 1, "y": 2}
+            assert console.receive_json()["code"] == "INVALID_MESSAGE"
             response = client.post(
                 f"/api/devices/{first['device_id']}/revoke", headers=auth_headers
             )
@@ -641,6 +640,8 @@ def test_restart_releases_interrupted_remote_session(client, owner_token, auth_h
             ) as console,
         ):
             android.receive_json()
+            android.send_json({"type": "device_hello", "capabilities": {"e2eeProtocol": "rp-e2ee-v1"}})
+            assert android.receive_json()["type"] == "device_registered"
             console.receive_json()
             request_session(console, device["device_id"], "password-device")
             assert android.receive_json()["type"] == "session_start"

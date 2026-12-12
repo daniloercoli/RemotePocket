@@ -4,6 +4,9 @@ The server runs the API, the web console and the connection to Android devices. 
 
 Run one backend instance with one worker. Device connections and remote sessions live in that process.
 
+Screens and input use an authenticated WebRTC DataChannel. See the
+[E2EE guide](docs/e2ee.md) for first association, STUN/TURN and verification.
+
 ## Local setup
 
 Use Python 3.12. Run the following commands from the repository folder on macOS or Linux:
