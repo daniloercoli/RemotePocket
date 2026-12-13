@@ -91,6 +91,8 @@ class Device(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    removal_digest: Mapped[str | None] = mapped_column(String(64))
 
     owner: Mapped[User] = relationship(back_populates="devices")
 

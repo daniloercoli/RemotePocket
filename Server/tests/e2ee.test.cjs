@@ -27,6 +27,7 @@ function persistentStorage() {
             stores.get(name).set(key, structuredClone(value));
           });},
           put(value, key) {operations.push(() => stores.get(name).set(key, structuredClone(value)));},
+          delete(key) {operations.push(() => stores.get(name).delete(key));},
         };
       }};
       queue = queue.then(() => {
@@ -185,6 +186,14 @@ test("device pins are explicit, persistent and scoped to account and device", as
   assert.equal(await api.getPin("owner", "other-phone"), null);
   await assert.rejects(api.pinDevice("owner", "phone", "not an Android fingerprint"));
   assert.equal(await api.getPin("owner", "phone"), pin);
+  const identity = await api.identity("owner");
+  await api.pinDevice("owner", "other-phone", pin);
+  await api.pinDevice("other-owner", "phone", pin);
+  await api.forgetPin("owner", "phone");
+  assert.equal(await load(storage).api.getPin("owner", "phone"), null);
+  assert.equal(await api.getPin("owner", "other-phone"), pin);
+  assert.equal(await api.getPin("other-owner", "phone"), pin);
+  assert.equal((await load(storage).api.identity("owner")).browserId, identity.browserId);
 });
 
 test("unavailable local persistence cannot silently fall back to an ephemeral identity", async () => {
@@ -254,6 +263,45 @@ test("replaying a verified answer terminates the channel", async () => {
   assert.equal(app.session.closed, true);
 });
 
+test("the selected ICE pair alone determines the route and round-trip time", async () => {
+  const app = await negotiatingSession();
+  assert.equal(await app.session.connectionPath(), null);
+  await app.open();
+  const pc = app.native.peers[0];
+  const pair = {type: "candidate-pair", state: "succeeded", localCandidateId: "l", remoteCandidateId: "r", currentRoundTripTime: .0436};
+  const stats = new Map([
+    ["unused", {...pair, nominated: true, localCandidateId: "relay"}],
+    ["relay", {candidateType: "relay"}],
+    ["t", {type: "transport", selectedCandidatePairId: "current"}],
+    ["current", pair], ["l", {candidateType: "host", address: "private"}], ["r", {candidateType: "srflx"}],
+  ]);
+  pc.getStats = async () => stats;
+  const read = async () => ({...await app.session.connectionPath()});
+  assert.deepEqual(await read(), {route: "p2p", rttMs: 44});
+  pair.remoteCandidateId = "relay";
+  pair.currentRoundTripTime = 0;
+  assert.deepEqual(await read(), {route: "turn", rttMs: 0});
+  pair.localCandidateId = "relay";
+  pair.remoteCandidateId = "r";
+  delete pair.currentRoundTripTime;
+  assert.deepEqual(await read(), {route: "turn", rttMs: null});
+  pair.localCandidateId = "missing";
+  assert.deepEqual(await read(), {route: null, rttMs: null});
+  stats.delete("t");
+  assert.equal((await read()).route, null);
+  pair.selected = true;
+  pair.localCandidateId = "l";
+  assert.equal((await read()).route, "p2p");
+  pc.getStats = async () => { throw Error("unavailable"); };
+  assert.deepEqual(await read(), {route: null, rttMs: null});
+  pc.sctp = {transport: {iceTransport: {getSelectedCandidatePair: () => ({local: {type: "host"}, remote: {type: "relay"}})}}};
+  assert.deepEqual(await read(), {route: "turn", rttMs: null});
+  assert.equal(app.session.ready, true);
+  const late = app.session.connectionPath();
+  app.session.close();
+  assert.equal(await late, null);
+});
+
 test("screen chunks reassemble within one authenticated session and release their buffer", async () => {
   const app = await negotiatingSession(); await app.open();
   const packet = framePacket(), channel = app.native.peers[0].channel;
@@ -263,6 +311,9 @@ test("screen chunks reassemble within one authenticated session and release thei
   assert.equal(app.frames.length, 1);
   assert.deepEqual(Buffer.from(app.frames[0]), packet);
   assert.equal(app.session.frame, null);
+  assert.equal(app.session.receivedBytes, packet.length + 2 * 16);
+  assert.equal(app.session.sendInput({type: "input_text", sessionId: "ses_test", text: "caffè ☕"}), true);
+  assert.equal(app.session.sentBytes, Buffer.byteLength(JSON.stringify(channel.sent[0])));
 });
 
 for (const corruption of ["magic", "gap", "context", "oversized", "duplicate", "text"]) {

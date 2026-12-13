@@ -201,9 +201,10 @@ async def check_websocket_signaling(tokens, paired):
             assert ended['type'] == 'session_end' and ended['sessionId'] == sid
 
 
-# Test credentials only, inserted through a trusted database session.
+# Model a confirmed account in the disposable public stack. No mail is sent.
 with app.state.SessionLocal() as db:
-    db.add(User(id='smoke-user', username='smoke', password_hash=hash_password('Violet!Harbor7Lantern')))
+    db.add(User(id='smoke-user', username='smoke', email='smoke@example.com',
+                email_verified=True, password_hash=hash_password('Violet!Harbor7Lantern')))
     db.commit()
 
 # Test-only self-signed certificate in this disposable stack.
@@ -240,8 +241,11 @@ with httpx.Client(base_url='https://nginx', verify=False, timeout=10) as client:
     tokens = login.json()
     headers = {'Authorization': 'Bearer ' + tokens['access_token']}
     assert client.get('/metrics', headers=headers).status_code == 401
-    assert client.get('/api/auth/me', headers=headers).status_code == 200
-    assert client.get('/api/auth/config').json()['totp_available'] is True
+    profile = client.get('/api/auth/me', headers=headers)
+    assert profile.status_code == 200 and profile.json()['email_verified'] is True
+    config = client.get('/api/auth/config').json()
+    assert config['email_verification_required'] is True
+    assert config['totp_available'] is True
     assert client.get('/api/activity/summary', headers=headers).status_code == 200
     code = client.post('/api/pairing-codes', headers=headers).json()['code']
     paired = client.post('/api/devices/pair', json={'pairing_code': code, 'name': 'Smoke device',

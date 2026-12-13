@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from app.e2ee import HANDSHAKE_TIMEOUT_SECONDS
 from tests.conftest import register_device, request_session
 
 
@@ -53,6 +54,65 @@ def test_device_websocket_marks_device_online_and_offline(
 
     devices = client.get("/api/devices", headers=auth_headers).json()["devices"]
     assert devices[0]["status"] == "offline"
+
+
+@pytest.mark.parametrize(
+    "end", ["console", "device", "local_stop", "timeout", "console_lost", "device_lost"]
+)
+def test_session_status_is_pushed_to_watching_consoles(client, auth_headers, end):
+    paired = register_device(client, auth_headers)
+    device_id = paired["device_id"]
+
+    def expect_change(ws, status):
+        event = ws.receive_json()
+        assert event["type"] == "device_changed"
+        assert event["device"]["id"] == device_id
+        assert event["device"]["status"] == status
+
+    with (
+        client.websocket_connect(
+            "/device/ws?device_id=" + device_id,
+            headers={"Authorization": "Bearer " + paired["device_token"]},
+        ) as device,
+        client.websocket_connect("/console/ws", headers=auth_headers) as console,
+        client.websocket_connect("/console/ws", headers=auth_headers) as observer,
+        client.websocket_connect("/console/ws", headers=auth_headers) as legacy,
+    ):
+        assert device.receive_json()["type"] == "device_registered"
+        assert legacy.receive_json()["type"] == "console_registered"
+        for ws in (console, observer):
+            assert ws.receive_json()["type"] == "console_registered"
+            ws.send_json({"type": "device_list_request", "watch": True})
+            assert ws.receive_json()["devices"][0]["status"] == "online"
+
+        request_session(console, device_id)
+        sid = device.receive_json()["sessionId"]
+        assert console.receive_json()["type"] == "session_started"
+        for ws in (console, observer):
+            expect_change(ws, "in_session")
+
+        if end == "device_lost":
+            device.close()
+        elif end == "console_lost":
+            console.close()
+        elif end == "local_stop":
+            device.send_json({"type": "device_local_stop", "reason": "local_paused"})
+        elif end == "timeout":
+            route = client.app.state.ws_manager.get_route(sid)
+            route.created_at -= HANDSHAKE_TIMEOUT_SECONDS + 1
+        else:
+            peer = console if end == "console" else device
+            peer.send_json({"type": "session_end", "sessionId": sid})
+
+        status = "offline" if end == "device_lost" else "online"
+        if end != "console_lost":
+            assert console.receive_json()["type"] == "session_end"
+            expect_change(console, status)
+        expect_change(observer, status)
+        # No duplicate disconnect event, no unsolicited events for older consoles.
+        for ws in (observer, legacy):
+            ws.send_json({"type": "heartbeat"})
+            assert ws.receive_json()["type"] == "heartbeat_ack"
 
 
 @pytest.mark.parametrize("token_source", ["bootstrap", "login", "refresh"])
@@ -153,7 +213,9 @@ def test_password_gate_opens_signaling_but_never_relays_plaintext_controls(
         binary_frame("session"),
     ],
 )
-def test_every_websocket_binary_payload_closes_legacy_agent(client, auth_headers, payload):
+def test_every_websocket_binary_payload_closes_legacy_agent(
+    client, auth_headers, payload
+):
     device = register_device(client, auth_headers)
     with client.websocket_connect(
         f"/device/ws?device_id={device['device_id']}",

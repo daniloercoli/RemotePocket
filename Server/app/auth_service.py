@@ -119,8 +119,20 @@ class AuthService:
         ip_address = request_info.get("ip_address")
         user_agent = request_info.get("user_agent")
 
-        user_id = self.db.scalar(select(User.id).where(User.username == username))
+        # Registration excludes @ from usernames. EmailStr normalizes the
+        # address at the API boundary, and stored addresses are case-folded.
+        identifier = username.strip()
+        by_email = "@" in identifier
+        if by_email:
+            identifier = identifier.casefold()
+        match = User.email == identifier if by_email else User.username == identifier
+        user_id = self.db.scalar(select(User.id).where(match))
         user = self._lock_user(user_id) if user_id else None
+        # A concurrent verification can replace the address before we lock.
+        if user and by_email and user.email != identifier:
+            user = None
+        # Share password, MFA, audit and lockout keys across both login forms.
+        username = user.username if user else identifier
         blocked = self.login_protection.check(username, ip_address, user)
         # Missing and locked accounts must also perform one Argon2 check. Keep
         # denial details in the audit trail, not in the public login response.
@@ -190,7 +202,9 @@ class AuthService:
         # Password verification resets only the username budget, including when
         # MFA is still required. IP and distributed failure evidence stays intact.
         self.login_protection.record_verified(username, ip_address, user)
-        if not email_allows_access(user, self.settings):
+        if not email_allows_access(user, self.settings) or (
+            by_email and not user.email_verified
+        ):
             write_audit(
                 self.db,
                 "login_blocked",
@@ -439,12 +453,12 @@ class AuthService:
             .execution_options(synchronize_session=False)
         )
 
-        # Create new token
+        lifetime = timedelta(minutes=self.settings.password_reset_ttl_minutes)
         reset_token = PasswordResetToken(
             id=secrets.token_urlsafe(16),
             user_id=user_id,
             token_hash=token_hash,
-            expires_at=utc_now() + timedelta(minutes=30),
+            expires_at=utc_now() + lifetime,
         )
         self.db.add(reset_token)
 

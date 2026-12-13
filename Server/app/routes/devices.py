@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import secrets
 from datetime import UTC, timedelta
 from typing import Annotated, Literal
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.account_service import decrypt, encrypt
 from app.audit import write_audit
+from app.auth_service import AuthService
 from app.dependencies import get_current_user, get_db
 from app.models import Device, RemoteSession, User
 from app.rate_limiting import enforce_limit, rate_limit
@@ -35,9 +37,21 @@ def serialize_device(device: Device) -> dict:
     }
 
 
+def visible_devices(db: Session, owner_id: str) -> list[dict]:
+    devices = db.scalars(
+        select(Device)
+        .where(Device.owner_id == owner_id, Device.deleted_at.is_(None))
+        .order_by(Device.created_at)
+    )
+    return [serialize_device(device) for device in devices]
+
+
 async def publish_device(request, device):
     manager = request.app.state.ws_manager
-    message = {"type": "device_changed", "device": serialize_device(device)}
+    if device.deleted_at is not None:
+        message = {"type": "device_deleted", "deviceId": device.id}
+    else:
+        message = {"type": "device_changed", "device": serialize_device(device)}
     for connection in list(manager.console_connections.values()):
         if connection.owner_id == device.owner_id and connection.watch_devices:
             await manager.send_to_console(connection.connection_id, message)
@@ -46,6 +60,44 @@ async def publish_device(request, device):
 class AgentConfiguration(BaseModel):
     model_config = ConfigDict(extra="forbid")
     connection_mode: Literal["persistent", "on_demand"]
+
+
+def _removal_digest(request: Request, device_id: str, token_hash: str) -> str:
+    # Separate from every login credential. Only the removal check uses this value.
+    key = request.app.state.settings.secret_key.encode()
+    message = f"rp-device-removal-v1:{device_id}:{token_hash}".encode()
+    return hmac.digest(key, message, "sha256").hex()
+
+
+@router.post(
+    "/{device_id}/removal-status",
+    dependencies=[rate_limit("device-removal-status", 30, 60)],
+)
+def confirm_device_removal(
+    device_id: str,
+    request: Request,
+    response: Response,
+    db: Annotated[Session, Depends(get_db)],
+):
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    device = db.get(Device, device_id)
+    if (
+        scheme.lower() != "bearer"
+        or not token
+        or device is None
+        or device.deleted_at is None
+        or not device.removal_digest
+        or not secrets.compare_digest(
+            device.removal_digest,
+            _removal_digest(request, device_id, hash_secret(token)),
+        )
+    ):
+        # Revoked, unknown and mismatched devices all give the same answer.
+        raise HTTPException(
+            404, "Rimozione non confermata", headers={"Cache-Control": "no-store"}
+        )
+    response.headers["Cache-Control"] = "no-store"
+    return {"device_id": device_id, "status": "deleted"}
 
 
 @router.put(
@@ -74,15 +126,17 @@ async def configure_agent(
     settings = request.app.state.settings
     if not settings.encryption_key:
         raise HTTPException(503, "Configurare MYDESK_ENCRYPTION_KEY per l’attivazione")
-    # Concurrent first provisioning must return the same key to every caller.
+    # Lock before provisioning so a concurrent delete cannot restore a wake key.
+    changed = db.execute(
+        update(Device)
+        .where(Device.id == device.id, Device.revoked_at.is_(None))
+        .values(connection_mode=payload.connection_mode)
+    )
+    if changed.rowcount != 1:
+        raise HTTPException(401, "Token dispositivo non valido")
+    db.refresh(device)
     if device.wake_key_encrypted is None:
-        db.execute(
-            update(Device)
-            .where(Device.id == device.id, Device.wake_key_encrypted.is_(None))
-            .values(wake_key_encrypted=encrypt(settings, new_key()))
-        )
-        db.refresh(device)
-    device.connection_mode = payload.connection_mode
+        device.wake_key_encrypted = encrypt(settings, new_key())
     key = decrypt(settings, device.wake_key_encrypted)
     write_audit(
         db,
@@ -137,10 +191,7 @@ def list_devices(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    devices = db.scalars(
-        select(Device).where(Device.owner_id == user.id).order_by(Device.created_at)
-    ).all()
-    return {"devices": [serialize_device(device) for device in devices]}
+    return {"devices": visible_devices(db, user.id)}
 
 
 @router.post(
@@ -153,21 +204,62 @@ async def revoke_device(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    device = db.get(Device, device_id)
-    if device is None or device.owner_id != user.id:
-        raise HTTPException(status_code=404, detail="Device non trovato")
+    return await _retire_device(device_id, request, user, db, delete=False)
 
-    claimed = db.execute(
-        update(Device)
-        .where(Device.id == device.id, Device.revoked_at.is_(None))
-        .values(revoked_at=utc_now(), status="revoked")
+
+@router.delete(
+    "/{device_id}",
+    dependencies=[rate_limit("delete-device", 10, 3600, per_user=True)],
+)
+async def delete_device(
+    device_id: str,
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    return await _retire_device(device_id, request, user, db, delete=True)
+
+
+async def _retire_device(
+    device_id: str, request: Request, user: User, db: Session, *, delete: bool
+):
+    # Use the same lock order as session start, including on SQLite.
+    AuthService(db, request.app.state.settings)._lock_user(user.id)
+    device = db.scalar(
+        select(Device)
+        .where(Device.id == device_id, Device.owner_id == user.id)
+        .with_for_update()
     )
-    if claimed.rowcount != 1:
-        db.refresh(device)
+    if device is None or (device.deleted_at is not None and not delete):
+        raise HTTPException(404, "Device non trovato")
+    deleted = {"device_id": device.id, "deleted": True}
+    if device.deleted_at is not None:
+        return deleted
+    if device.revoked_at is not None and not delete:
         return {"device": serialize_device(device)}
+
     now = utc_now()
-    device.revoked_at = now
-    device.status = "revoked"
+    reason = "device_deleted" if delete else "device_revoked"
+    if device.revoked_at is None:
+        device.revoked_at = now
+        device.status = "revoked"
+        write_audit(db, "device_revoked", owner_id=user.id, device_id=device.id)
+    if delete:
+        # Retain the foreign key for historical sessions. Non-null credential
+        # columns get empty values that cannot represent valid credentials.
+        device.deleted_at = now
+        device.name = "Dispositivo eliminato"
+        device.removal_digest = _removal_digest(request, device.id, device.token_hash)
+        device.token_hash = ""
+        device.access_auth_salt = ""
+        device.access_auth_iterations = 0
+        device.access_auth_stored_key = ""
+        device.access_auth_server_key = ""
+        device.wake_key_encrypted = None
+        device.connection_mode = "persistent"
+        device.capabilities_json = None
+        device.last_seen_at = None
+        write_audit(db, "device_deleted", owner_id=user.id, device_id=device.id)
 
     active_sessions = db.scalars(
         select(RemoteSession)
@@ -177,9 +269,8 @@ async def revoke_device(
     for session in active_sessions:
         session.status = "ended"
         session.ended_at = now
-        session.end_reason = "device_revoked"
+        session.end_reason = reason
 
-    write_audit(db, "device_revoked", owner_id=user.id, device_id=device.id)
     db.commit()
 
     manager = request.app.state.ws_manager
@@ -191,13 +282,13 @@ async def revoke_device(
             {
                 "type": "session_end",
                 "sessionId": session.id,
-                "reason": "device_revoked",
+                "reason": reason,
             },
         )
     await manager.disconnect_device_if_present(device.id, code=4003)
     await publish_device(request, device)
 
-    return {"device": serialize_device(device)}
+    return deleted if delete else {"device": serialize_device(device)}
 
 
 class RenameDevice(BaseModel):
@@ -218,12 +309,18 @@ def rename_device(
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ):
-    device = db.scalar(
-        select(Device).where(Device.id == device_id, Device.owner_id == user.id)
+    changed = db.execute(
+        update(Device)
+        .where(
+            Device.id == device_id,
+            Device.owner_id == user.id,
+            Device.revoked_at.is_(None),
+        )
+        .values(name=payload.name)
     )
-    if device is None:
+    if changed.rowcount != 1:
         raise HTTPException(404, "Device non trovato")
-    device.name = payload.name
+    device = db.get(Device, device_id)
     write_audit(
         db,
         "device_renamed",

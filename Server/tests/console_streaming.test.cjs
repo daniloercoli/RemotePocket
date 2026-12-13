@@ -41,7 +41,8 @@ function consoleApp() {
   }
   const scope = vm.createContext({
     Blob, ArrayBuffer, Uint8Array, DataView, TextDecoder,
-    setInterval(callback, delay) { intervals.push({callback, delay}); }, setTimeout() {}, clearTimeout() {},
+    setInterval(callback, delay) { const timer = {callback, delay}; intervals.push(timer); return timer; },
+    clearInterval(timer) { timer.cancelled = true; }, setTimeout() {}, clearTimeout() {},
     addEventListener(name, callback) { events.set(name, callback); },
     console: { info() {}, debug() {}, error() {} },
     localStorage: { getItem: key => storage.get(key), removeItem(key) {storage.delete(key);}, setItem(key,value) {storage.set(key,value);} },
@@ -87,6 +88,62 @@ function consoleApp() {
   };
   return { ws, scope, elements, blobs, revoked, start, intervals, events, controls, deliverFrame };
 }
+
+test("live stats follow the selected session, ignore stale answers and stop on close", async () => {
+  const {scope, elements, intervals} = consoleApp();
+  const run = script => vm.runInContext(script, scope);
+  const text = id => elements.get(id).textContent;
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  let now = 1000, answer;
+  scope.performance = {now: () => now};
+  scope.first = {ready: true, receivedBytes: 500, sentBytes: 150, close() {this.ready = false;},
+    connectionPath: () => new Promise(resolve => {answer = resolve;})};
+  scope.second = {...scope.first, connectionPath: async () => ({route: "turn", rttMs: 42})};
+  run(`
+    state.sessions.set("a", {sessionId: "a", e2ee: first});
+    state.sessions.set("b", {sessionId: "b", e2ee: second});
+    selectSession("a"); showSession(); showSession();
+  `);
+  assert.equal(intervals.filter(timer => timer.delay === 2000).length, 1);
+  const old = intervals.at(-1);
+  assert.equal(text("connectionBandwidth"), "—");
+  assert.equal(text("connectionRoute"), "—");
+  run('selectSession("b")');
+  await flush();
+  assert.equal(old.cancelled, true);
+  answer({route: "p2p", rttMs: 1});
+  await flush();
+  assert.equal(text("connectionRoute"), "Relay TURN");
+  assert.equal(text("connectionRtt"), "42 ms");
+  assert.equal(text("connectionEncryption"), "E2EE attiva");
+  now += 2500;
+  scope.second.receivedBytes += 312500;
+  scope.second.sentBytes += 62500;
+  const active = intervals.at(-1);
+  active.callback();
+  await flush();
+  assert.equal(text("connectionBandwidth"), "1,2 Mbit/s");
+  assert.match(elements.get("connectionBandwidth").title, /1 Mbit\/s.*200 kbit\/s/);
+  scope.second.connectionPath = async () => ({route: "p2p", rttMs: 0});
+  now += 2000;
+  active.callback();
+  await flush();
+  assert.equal(text("connectionBandwidth"), "0 bit/s");
+  assert.equal(text("connectionRoute"), "P2P diretto");
+  assert.equal(text("connectionRtt"), "<1 ms");
+  scope.second.connectionPath = async () => { throw Error("unavailable"); };
+  now += 2000;
+  active.callback();
+  await flush();
+  assert.equal(text("connectionRoute"), "—");
+  assert.equal(text("connectionRtt"), "—");
+  assert.equal(text("connectionEncryption"), "E2EE attiva");
+  elements.get("endSessionButton").onclick();
+  assert.equal(active.cancelled, true);
+  assert.equal(elements.get("connectionStats").hidden, true);
+  run('clearSession("logout")');
+  assert.equal(elements.get("connectionStats").hidden, true);
+});
 
 function inputApp() {
   const app = consoleApp();

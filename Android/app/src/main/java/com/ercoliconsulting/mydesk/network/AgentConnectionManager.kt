@@ -81,9 +81,7 @@ class AgentConnectionManager(private val service: MyDeskAccessibilityService) {
     fun transportLost(invalid: Boolean, delayMs: Long) {
         service.endRemoteSession("connection_lost")
         if (invalid) {
-            DeviceConfigStore(service).invalid = true
-            stop("invalid_credentials")
-            AgentController.publish(AgentController.State.INVALID)
+            AgentController.credentialsRejected(service)
             return
         }
         if (!isAllowed()) { refresh(); return }

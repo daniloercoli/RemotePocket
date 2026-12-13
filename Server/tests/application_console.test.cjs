@@ -125,7 +125,7 @@ function app(hash = '', options = {}) {
     navigator: {locks: {request: (_name, work) => work()}},
     localStorage: {getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)},
     addEventListener() {}, window: {addEventListener() {}, scrollTo() {}},
-    setTimeout() { return 1; }, clearTimeout() {}, setInterval() {},
+    setTimeout() { return 1; }, clearTimeout() {}, setInterval() {}, clearInterval() {}, performance,
     WebSocket: class { static OPEN = 1; close() {} send() {} },
     fetch: async (url, request) => {
       if (url === '/api/auth/config') return {ok: true, json: async () => ({bootstrap_available: false, email_available: true, totp_available: true, ...options.config})};
@@ -218,6 +218,29 @@ test('a rate limited signup displays the server delay without retrying', async (
   assert.equal(a.$('password').value, '');
 });
 
+test('one login field accepts an email and keeps the existing rate limit feedback', async () => {
+  const a = app('', {config: publicConfig, fetch: async () => ({
+    ok: false, status: 429, headers: {get: name => name === 'Retry-After' ? '39' : null},
+    json: async () => ({detail: 'Rate limit exceeded'}),
+  })});
+  await tick(); await a.navigate('/register');
+  assert.equal(a.$('username').maxLength, 30);
+  assert.equal(a.$('username').pattern, '[a-zA-Z0-9_]{3,30}');
+  await a.navigate('/login');
+  assert.equal(a.$('usernameLabel').textContent, 'Nome utente o email');
+  assert.equal(a.$('username').maxLength, 255);
+  assert.equal(a.$('email').disabled, true);
+  const address = 'visitor.long.address+desk@example.com';
+  a.input('username', address); a.input('password', 'Foresta!Blu9Orizzonte');
+  await submit(a, 'credentialsForm');
+  assert.deepEqual(a.requests, [{url: '/api/auth/login', body: {username: address, password: 'Foresta!Blu9Orizzonte'}}]);
+  assert.match(a.$('authStatus').textContent, /39 secondi/);
+  assert.equal(a.$('password').value, '');
+  await a.navigate('/setup');
+  assert.equal(a.$('usernameLabel').textContent, 'Nome utente');
+  assert.equal(a.$('username').maxLength, 30);
+});
+
 test('a pending login opens resend without revealing an address', async () => {
   const a = app('', {config: publicConfig, fetch: async () => ({
     ok: false, status: 403, json: async () => ({code: 'email_verification_required', detail: 'Verifica email'}),
@@ -229,6 +252,11 @@ test('a pending login opens resend without revealing an address', async () => {
   assert.equal(a.location.pathname, '/verify-email');
   assert.equal(a.$('registrationEmail').value, '');
   assert.equal(a.$('pendingRegistration').hidden, false);
+  await a.navigate('/login');
+  a.input('username', 'visitor@example.com'); a.input('password', 'Foresta!Blu9Orizzonte');
+  await submit(a, 'credentialsForm');
+  assert.equal(a.location.pathname, '/verify-email');
+  assert.equal(a.$('registrationEmail').value, 'visitor@example.com');
 });
 
 test('public registration requires email delivery but existing logins remain available', async () => {
@@ -270,9 +298,13 @@ test('the waiting session shows the full browser fingerprint only until verifica
   `);
   const waiting = a.$('screenEmpty');
   assert.equal(waiting.querySelector('code').textContent, Array(16).fill('abcd').join(' '));
+  assert.equal(a.$('connectionStats').hidden, false);
+  assert.equal(a.$('connectionEncryption').textContent, 'In verifica');
+  assert.equal(a.$('connectionRoute').textContent, '—');
   assert.equal(a.$('sendTextButton').disabled, true);
   a.run('pendingSession.e2ee.ready = true; pendingSession.e2ee.onReady()');
   assert.equal(waiting.querySelector('code'), null);
+  assert.equal(a.$('connectionEncryption').textContent, 'E2EE attiva');
   assert.equal(a.$('sendTextButton').disabled, false);
 });
 

@@ -129,6 +129,29 @@ def test_rotating_ips_cannot_bypass_the_username_budget(protection):
     assert p.budget("victim").failed_count == p.settings.max_login_attempts
 
 
+def test_verified_address_shares_username_budget_and_lock(protection):
+    p = protection
+    with p.factory.begin() as db:
+        user = db.get(User, "victim-id")
+        user.email = "visitor@example.com"
+        user.email_verified = True
+    p.settings.max_login_attempts = 3
+    for index, name in enumerate(("victim", "Visitor@EXAMPLE.com", "victim")):
+        assert p.login(name, ip=f"192.0.2.{index + 1}") is None
+    assert p.budget("victim").failed_count == 3
+    assert p.budget("victim").locked_until
+    assert p.budget("visitor@example.com") is None
+    for name in ("visitor@example.com", "victim"):
+        assert p.login(name, PASSWORD, ip="203.0.113.1") is None
+    with p.factory() as db:
+        keys = set(db.scalars(select(LoginProtectionAttempt.username_key)))
+        assert keys == {LoginProtection(db, p.settings).username_key("victim")}
+    p.clock.now += timedelta(minutes=p.settings.lockout_duration_minutes, seconds=1)
+    assert p.login("victim") is None
+    assert p.login("VISITOR@example.com", PASSWORD)
+    assert p.budget("victim").failed_count == 0
+
+
 def test_username_failure_observation_window_expires(protection):
     p = protection
     p.settings.max_login_attempts = 3

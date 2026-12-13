@@ -12,8 +12,9 @@ function app() {
     set innerHTML(value) { this.html=value; this.querySelector('[data-wake-panel]').hidden=true; }
     querySelector(selector) { if (!this.fields.has(selector)) this.fields.set(selector,new Element()); return this.fields.get(selector); }
     appendChild(child) { this.children.push(child); }
-    insertBefore(child, before) { this.children=this.children.filter(item=>item!==child); const i=this.children.indexOf(before); this.children.splice(i<0?this.children.length:i,0,child); }
-    remove() {} removeAttribute() {} setAttribute() {} focus() {this.focused=true;} select() {this.selected=true;}
+    insertBefore(child, before) { child.parent=this; this.children=this.children.filter(item=>item!==child); const i=this.children.indexOf(before); this.children.splice(i<0?this.children.length:i,0,child); }
+    remove() { if (this.parent) this.parent.children=this.parent.children.filter(item=>item!==this); }
+    removeAttribute() {} setAttribute() {} focus() {this.focused=true;} select() {this.selected=true;}
   }
   const elements=new Map(), copied=[];
   const get=id=>{if(!elements.has(id)) elements.set(id,new Element());return elements.get(id);};
@@ -29,6 +30,54 @@ function app() {
   scope.testCard=card;
   return {scope,card,copied,get,run:code=>vm.runInContext(code,scope)};
 }
+
+test('phone fingerprint is displayed separately and only replaced after a confirmed save', async () => {
+  const a = app();
+  const e2ee = vm.runInContext(fs.readFileSync(path.join(__dirname, '../app/static/e2ee.js'), 'utf8') + '\nRemotePocketE2EE', a.scope);
+  const field = a.card.querySelector('[data-e2ee-pin]');
+  const saved = a.card.querySelector('[data-e2ee-saved]');
+  const browser = a.card.querySelector('[data-e2ee-browser]');
+  const button = a.card.querySelector('[data-e2ee-save]');
+  button.dataset.e2eeSave = 'dev_test';
+  button.closest = () => a.card;
+  const save = () => a.get('devices').onclick({target: button});
+  const load = () => a.run("loadDeviceTrust('dev_test', testCard)");
+  const first = 'ab12'.repeat(16), second = 'cd34'.repeat(16), browserId = 'ef56'.repeat(16);
+  let stored = null;
+  a.scope.e2eeAccountId = () => 'owner';
+  e2ee.identity = async () => ({browserId});
+  e2ee.getPin = async () => stored;
+  e2ee.pinDevice = async (owner, id, pin) => { stored = pin; };
+  await load();
+  field.value = first.toUpperCase();
+  await save();
+  assert.equal(stored, first);
+  assert.equal(field.value, '');
+  assert.equal(saved.textContent, e2ee.formatFingerprint(first));
+  assert.equal(a.card.querySelector('[data-e2ee-phone]').hidden, false);
+
+  saved.textContent = '';
+  await load();
+  assert.equal(field.value, '');
+  assert.equal(saved.textContent, e2ee.formatFingerprint(first));
+  field.value = e2ee.formatFingerprint(second);
+  a.scope.RemotePocketUI = {confirmAction: async () => false};
+  await save();
+  assert.equal(stored, first);
+  assert.equal(saved.textContent, e2ee.formatFingerprint(first));
+  assert.equal(field.value, e2ee.formatFingerprint(second));
+  a.scope.RemotePocketUI.confirmAction = async () => true;
+  e2ee.pinDevice = async () => { throw new Error('Storage unavailable'); };
+  await save();
+  assert.equal(saved.textContent, e2ee.formatFingerprint(first));
+  assert.equal(field.value, e2ee.formatFingerprint(second));
+  e2ee.pinDevice = async (owner, id, pin) => { stored = pin; };
+  await save();
+  assert.equal(stored, second);
+  assert.equal(saved.textContent, e2ee.formatFingerprint(second));
+  assert.equal(field.value, '');
+  assert.equal(browser.textContent, e2ee.formatFingerprint(browserId));
+});
 
 test('offline device offers SMS/Telegram wake while session remains disabled',()=>{
   const a=app();
@@ -63,6 +112,40 @@ test('presence event enables existing authenticated session flow and revoke clea
   assert.equal(a.card.querySelector('[data-wake-message]').value,'');
 });
 
+for (const status of ['online', 'offline']) {
+  test('session end enables reopening only when the agent is online, even after a late HTTP list: '+status, async () => {
+    const a = app();
+    const start = a.card.querySelector('[data-start]');
+    const draft = a.card.querySelector('[data-e2ee-pin]');
+    draft.value = 'draft';
+    a.run(`
+      state.sessions.set('test', {sessionId:'test', deviceId:'dev_test'});
+      testCard.querySelector('[data-error]').textContent = verificationNotice;
+      handleWsMessage({type:'device_changed', device:{...state.devices[0], status:'in_session'}});
+    `);
+    assert.equal(a.card.querySelector('.status').textContent, 'In sessione');
+    assert.equal(start.disabled, true);
+    let finish;
+    const stale = a.run('state.devices');
+    a.scope.getJson = () => new Promise(resolve => { finish = resolve; });
+    const refresh = a.run('refreshDevices()');
+    a.scope.status = status;
+    a.run(`
+      handleWsMessage({type:'session_end',sessionId:'test',reason:'user_closed'});
+      handleWsMessage({type:'device_changed',device:{...state.devices[0],status}});
+    `);
+    assert.equal(a.card.querySelector('[data-error]').textContent, '');
+    assert.equal(a.card.querySelector('.status').textContent, status === 'online' ? 'Online' : 'Offline');
+    assert.equal(start.disabled, status !== 'online');
+    finish({devices: [...stale, {id:'other', name:'Second phone', status:'offline'}]});
+    await refresh;
+    assert.equal(a.run("state.devices.find(d=>d.id==='dev_test').status"), status);
+    assert.equal(a.run('state.devices.length'), 2);
+    assert.equal(start.disabled, status !== 'online');
+    assert.equal(draft.value, 'draft');
+  });
+}
+
 test('late wake generation after logout cannot restore a command',async()=>{
   const a=app();
   let resolve;
@@ -81,4 +164,75 @@ test('clipboard failure selects the message for manual copying',async()=>{
   a.scope.navigator.clipboard.writeText=async()=>{throw new Error('denied');};
   await a.run('copyWakeMessage(testCard)');
   assert.equal(a.card.querySelector('[data-wake-message]').selected,true);
+});
+
+function clickDelete(a) {
+  const button=a.card.querySelector('[data-delete-device]');
+  button.dataset.deleteDevice='dev_test';
+  button.closest=()=>a.card;
+  return a.get('devices').onclick({target:button});
+}
+
+for (const status of ['offline','online','in_session','revoked']) {
+  test('confirmed deletion removes a '+status+' device only after approval',async()=>{
+    const a=app(), calls=[];
+    a.scope.status=status;
+    a.run("renderDevices([{...state.devices[0],status,revoked_at:status==='revoked'?'now':null}])");
+    if (status==='revoked') {
+      assert.equal(a.card.querySelector('[data-device-settings]').open,true);
+      assert.equal(a.card.querySelector('[data-edit-device]').hidden,true);
+      assert.equal(a.card.querySelector('.device-actions').hidden,true);
+    }
+    a.scope.requestJson=async (...args)=>calls.push(args);
+    let prompt;
+    a.scope.RemotePocketUI={confirmAction:async (...args)=>{prompt=args;return false;}};
+    await clickDelete(a);
+    assert.match(prompt[0],/Phone/);
+    assert.match(prompt[1],/storico/);
+    assert.equal(calls.length,0);
+    assert.equal(a.get('devices').children.length,1);
+    a.scope.RemotePocketUI.confirmAction=async()=>true;
+    await Promise.all([clickDelete(a),clickDelete(a)]);
+    assert.deepEqual(calls,[['/api/devices/dev_test','DELETE']]);
+    assert.equal(a.get('devices').children.length,0);
+  });
+}
+
+test('delete event clears pending work, session and pin and ignores stale presence',async()=>{
+  const a=app(), pins=[];
+  let closed=0;
+  a.scope.closeMedia=()=>closed++;
+  a.scope.e2eeAccountId=()=> 'owner';
+  a.scope.RemotePocketE2EE={forgetPin:async (...args)=>pins.push(args)};
+  a.run(`
+    const stale = state.devices;
+    state.pendingDeviceAuth.set('dev_test',{key:'test'});
+    state.pendingDevices.add('dev_test');
+    state.pendingWakes.add('dev_test');
+    state.sessions.set('test',{sessionId:'test',deviceId:'dev_test',e2ee:{close:closeMedia}});
+    handleWsMessage({type:'device_deleted',deviceId:'dev_test'});
+    handleWsMessage({type:'device_deleted',deviceId:'dev_test'});
+    handleWsMessage({type:'device_list',devices:stale});
+    handleWsMessage({type:'device_changed',device:stale[0]});
+  `);
+  await Promise.resolve();
+  assert.equal(a.run('state.pendingDeviceAuth.size+state.pendingDevices.size+state.pendingWakes.size+state.sessions.size'),0);
+  assert.equal(closed,1);
+  assert.deepEqual(pins,[['owner','dev_test']]);
+  assert.equal(a.get('devices').children.length,0);
+});
+
+test('failed deletion leaves device available and logout cancels confirmation',async()=>{
+  const a=app();
+  let calls=0;
+  a.scope.RemotePocketUI={confirmAction:async()=>true};
+  a.scope.requestJson=async()=>{calls++;throw {status:429};};
+  await clickDelete(a);
+  assert.match(a.card.querySelector('[data-error]').textContent,/Troppe richieste/);
+  assert.equal(a.card.querySelector('[data-delete-device]').disabled,false);
+  const pending=clickDelete(a);
+  a.run("state.authEpoch++;state.token='';");
+  await pending;
+  assert.equal(calls,1);
+  assert.equal(a.get('devices').children.length,1);
 });

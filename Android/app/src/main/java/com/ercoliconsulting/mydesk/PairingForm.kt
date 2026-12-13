@@ -35,8 +35,8 @@ internal class PairingForm(
         }
     }
 
-    fun reset(config: DeviceConfig?) {
-        url.setText(config?.backendUrl ?: BuildConfig.DEFAULT_SERVER_URL)
+    fun reset(config: DeviceConfig?, previousServer: String? = null) {
+        url.setText(config?.backendUrl ?: previousServer ?: BuildConfig.DEFAULT_SERVER_URL)
         name.setText(config?.deviceName ?: Build.MODEL)
         url.setSelection(0)
         code.text.clear()

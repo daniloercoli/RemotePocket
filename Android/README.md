@@ -95,6 +95,12 @@ The application ID is `com.ercoliconsulting.mydesk`. Android installs this build
 
 The device password is separate from the account password. The app does not save the pairing code or device password. It saves the server URL, device ID and name, and stores the device token and dedicated wake key encrypted with Android Keystore.
 
+## After removal from the console
+
+From 0.3.3, a rejected connection prompts the app to [confirm removal with the paired server](../Server/docs/device-authentication.md#device-removal). An offline phone checks when it tries to reconnect. If the check fails, the app retries when reopened after rejection. A revocation alone, network failure or unsupported server leaves the local pairing intact.
+
+On confirmation, **Dispositivo rimosso dalla console** replaces the dashboard. The app clears the token, wake settings, device signing key and approved browsers. It keeps the server address for **Associa dispositivo**. Generate a new code in the console, pair again and verify the new fingerprints. Android permissions, personal files and other apps are unaffected.
+
 ## Verify the browser and phone identities
 
 The app generates a P-256 signing identity locally in Android Keystore. Its

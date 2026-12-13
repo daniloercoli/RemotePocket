@@ -50,6 +50,8 @@ RATE_LIMIT_SCOPES = frozenset(
         "wake-message-device",
         "devices",
         "revoke-device",
+        "delete-device",
+        "device-removal-status",
         "rename-device",
         "ws-upgrade",
         "ws-device-control",

@@ -177,8 +177,11 @@ class EmailOutbox:
                     return True
                 token = service.create_password_reset_token(user.id)
                 job.token_hash = hash_secret(token)
+                minutes = self.settings.password_reset_ttl_minutes
+                duration = "1 minuto" if minutes == 1 else f"{minutes} minuti"
                 payload["body"] = (
-                    f"Reimposta la password (30 minuti): {self.settings.public_base_url.rstrip('/')}/#reset={token}"
+                    f"Reimposta la password ({duration}): "
+                    f"{self.settings.public_base_url.rstrip('/')}/#reset={token}"
                 )
                 job.payload = encrypt(self.settings, json.dumps(payload))
                 db.flush()

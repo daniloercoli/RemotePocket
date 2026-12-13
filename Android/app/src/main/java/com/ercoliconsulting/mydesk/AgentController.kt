@@ -9,6 +9,8 @@ import android.provider.Settings
 import com.ercoliconsulting.mydesk.accessibility.MyDeskAccessibilityService
 import com.ercoliconsulting.mydesk.network.WakeCommand
 import com.ercoliconsulting.mydesk.network.WakeProtocol
+import com.ercoliconsulting.mydesk.network.confirmsRemoval
+import com.ercoliconsulting.mydesk.network.removalRequest
 import com.ercoliconsulting.mydesk.storage.DeviceConfig
 import com.ercoliconsulting.mydesk.storage.DeviceConfigStore
 import com.ercoliconsulting.mydesk.storage.E2eeIdentityStore
@@ -22,13 +24,15 @@ import java.util.concurrent.TimeUnit
 
 /** Main-thread coordinator. Configuration requests happen only on setup or explicit changes. */
 object AgentController {
-    enum class State { UNPAIRED, ACCESSIBILITY_DISABLED, SETUP_REQUIRED, WAITING, CONNECTING, ONLINE, ACTIVE, RECONNECTING, PAUSED, INVALID }
+    enum class State { UNPAIRED, ACCESSIBILITY_DISABLED, SETUP_REQUIRED, WAITING, CONNECTING, ONLINE, ACTIVE, RECONNECTING, PAUSED, INVALID, REMOVED }
     var state = State.UNPAIRED
         private set
     private val listeners = mutableSetOf<(State) -> Unit>()
     private var service: MyDeskAccessibilityService? = null
     private val main = Handler(Looper.getMainLooper())
     private val http = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
+    private val checks = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
+    private var removalCall: Call? = null
     private var configurationCall: Call? = null
     private var attemptedConfiguration: String? = null
     private data class PendingWake(val command: WakeCommand, val channel: String, val receivedAt: Long)
@@ -54,7 +58,10 @@ object AgentController {
         val config = store.load()
         when {
             store.corrupt || store.invalid -> { service?.stopControl("invalid_credentials"); publish(State.INVALID) }
-            config == null -> { service?.stopControl("unpaired"); publish(State.UNPAIRED) }
+            config == null -> {
+                service?.stopControl("unpaired")
+                publish(if (store.removedServer != null) State.REMOVED else State.UNPAIRED)
+            }
             store.paused -> { service?.stopControl("local_paused"); publish(State.PAUSED) }
             else -> {
                 if (store.configurationPending) configure(context.applicationContext, config, store.keepConnected)
@@ -70,6 +77,62 @@ object AgentController {
         configurationCall?.cancel()
         configurationCall = null
         attemptedConfiguration = null
+    }
+
+    fun credentialsRejected(context: Context) {
+        val store = DeviceConfigStore(context)
+        val config = store.load() ?: return
+        store.invalid = true
+        cancelConfiguration()
+        pendingWake = null
+        service?.stopControl("invalid_credentials")
+        publish(State.INVALID)
+        checkRemoval(context.applicationContext, config)
+    }
+
+    fun recheckRejectedPairing(context: Context) {
+        val store = DeviceConfigStore(context)
+        if (store.invalid) store.load()?.let { checkRemoval(context.applicationContext, it) }
+    }
+
+    private fun cancelRemovalCheck() {
+        removalCall?.cancel()
+        removalCall = null
+    }
+
+    private fun checkRemoval(context: Context, expected: DeviceConfig) {
+        if (removalCall != null) return
+        val request = removalRequest(expected) ?: return
+        val call = checks.newCall(request)
+        removalCall = call
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = complete(false)
+            override fun onResponse(call: Call, response: Response) {
+                complete(response.use { it.confirmsRemoval(expected.deviceId) })
+            }
+            private fun complete(confirmed: Boolean) {
+                main.post {
+                    if (removalCall !== call) return@post
+                    removalCall = null
+                    val store = DeviceConfigStore(context)
+                    // A late answer must never remove a replacement pairing.
+                    if (!confirmed || store.load() != expected) return@post
+                    try {
+                        cancelConfiguration()
+                        pendingWake = null
+                        service?.stopControl("device_deleted")
+                        resetEndpointTrust(context)
+                        store.markRemoved(expected.backendUrl)
+                    } catch (_: Exception) {
+                        // Keep control disabled. Retry cleanup on the next foreground visit.
+                        store.invalid = true
+                        publish(State.INVALID)
+                        return@post
+                    }
+                    refresh(context)
+                }
+            }
+        })
     }
 
     fun retryConfiguration(context: Context) { cancelConfiguration(); refresh(context) }
@@ -106,12 +169,16 @@ object AgentController {
             .url("${config.backendUrl.trimEnd('/')}/api/devices/${config.deviceId}/agent-configuration")
             .header("Authorization", "Bearer ${config.deviceToken}").put(body).build())
         configurationCall = call
-        fun complete(key: String?) {
+        fun complete(key: String?, rejected: Boolean = false) {
             main.post {
                 if (configurationCall !== call) return@post
                 configurationCall = null
                 val store = DeviceConfigStore(context)
                 if (store.load() != config || store.keepConnected != persistent || store.paused) return@post
+                if (rejected) {
+                    credentialsRejected(context)
+                    return@post
+                }
                 if (key != null) {
                     try { store.saveWakeKey(key, persistent) } catch (_: Exception) { /* Explicit retry remains available. */ }
                 }
@@ -121,6 +188,11 @@ object AgentController {
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { complete(null) }
             override fun onResponse(call: Call, response: Response) {
+                if (response.code == 401) {
+                    response.close()
+                    complete(null, rejected = true)
+                    return
+                }
                 val key = try {
                     response.use {
                         if (!it.isSuccessful) null else {
@@ -171,6 +243,7 @@ object AgentController {
     }
 
     fun pair(context: Context, config: DeviceConfig) {
+        cancelRemovalCheck()
         cancelConfiguration(); pendingWake = null
         service?.stopControl("new_pairing")
         resetEndpointTrust(context)
@@ -185,6 +258,7 @@ object AgentController {
         refresh(context)
     }
     fun clear(context: Context) {
+        cancelRemovalCheck()
         cancelConfiguration(); pendingWake = null
         service?.stopControl("local_removed")
         resetEndpointTrust(context)

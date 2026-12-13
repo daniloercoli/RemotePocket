@@ -85,13 +85,21 @@ The command expires ten minutes after generation. Valid receipt starts a ten-min
 
 ## First account and mobile connection
 
-Open `/setup` to create the first account, `/register` to create another account with its own devices, or `/login` to sign in. Usernames allow 3–30 letters, numbers or underscores. Account passwords need at least 8 characters, uppercase and lowercase letters, a number and a symbol. Weak, common and breached passwords are rejected.
+Open `/setup` to create the first account or `/register` to create another account with its own devices. On `/login`, enter your username or verified email in the first field and your password in the second. Usernames allow 3–30 letters, numbers or underscores. Account passwords need at least 8 characters, uppercase and lowercase letters, a number and a symbol. Weak, common and breached passwords are rejected.
+
+`POST /api/auth/login` accepts either identifier in the existing `username` field. Usernames are case-sensitive. Email addresses use the same normalization as registration. During an email change, the previous verified address works until the new one is confirmed. Both identifiers share the same [login limits](docs/login-protection.md) and second-factor checks.
 
 The console has separate pages for the overview, devices, remote sessions, activity, account security and help. Navigation between these pages keeps live remote sessions connected. Reloading or closing the browser page ends that console connection.
+
+Under **Dispositivi → Dettagli e impostazioni**, **Revoca dispositivo** disconnects the phone and keeps its card visible. **Elimina dispositivo** also removes the card and clears the server credentials. You can delete an active, offline or previously revoked device directly. Confirm the name and ID before proceeding. Both actions preserve session and activity history. After confirmed deletion, Android 0.3.3+ clears the local pairing and approved browsers. To reconnect, pair again and verify the fingerprint. See [device removal](docs/device-authentication.md#device-removal).
+
+The selected session shows **P2P diretto** for a direct WebRTC connection or **Relay TURN** when either selected ICE candidate is a relay. **E2EE attiva** requires a verified peer and an open data channel on either route. Every two seconds the browser samples the selected pair’s round-trip time and measures combined incoming and outgoing data-channel traffic in bits per second. Hover over the rate for the two directions. This measures application traffic, excluding transport overhead. A dash means the measurement is unavailable. These statistics stay in the browser.
 
 Use **Account e sicurezza** to verify or change your email, change your password, configure two-factor authentication and disconnect other browser logins. Changing your password signs you out of all browsers and invalidates existing password-reset links. Two-factor recovery codes appear on a dedicated page; save them before leaving it.
 
 Use **Password dimenticata?** on the login page to request recovery. Email delivery must be configured, and the account must have a verified email address. The console explains when email delivery is unavailable. Links received by email open dedicated reset and verification pages and require explicit confirmation.
+
+Password reset links work once and expire **10 minutes after issuance** by default. Set `MYDESK_PASSWORD_RESET_TTL_MINUTES=10` in `Server/.env` (1–60 minutes) and restart the server or recreate the app container. The setting applies to newly issued links. A new link invalidates the previous one.
 
 Log in, generate a pairing code and follow the [Android setup guide](../Android/README.md). The code is single-use and expires after 10 minutes by default. Set a separate device password in the app and use that password to open sessions from the console.
 

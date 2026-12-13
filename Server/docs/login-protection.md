@@ -8,6 +8,11 @@ as required by the live device/session architecture.
 
 ## Decisions and responses
 
+The login form accepts a username or verified email. After resolving the current
+address, the server uses the account username for both identifiers. Switching
+between them preserves existing password and MFA counters, lockouts and audit
+keys. Unknown addresses use a normalized, HMAC-protected key.
+
 | Scope | Default | Result |
 | --- | --- | --- |
 | Login requests | 5/minute/IP, fixed window | HTTP 429 with `Retry-After` |

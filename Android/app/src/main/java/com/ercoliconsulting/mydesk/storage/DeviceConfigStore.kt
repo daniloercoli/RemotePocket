@@ -48,6 +48,14 @@ class DeviceConfigStore(context: Context) {
         get() = prefs.getBoolean("invalid", false)
         set(value) { prefs.edit().putBoolean("invalid", value).commit() }
     fun clear() { prefs.edit().clear().commit() }
+    val removedServer: String?
+        get() = prefs.getString("removed_server", null)
+
+    fun markRemoved(server: String) {
+        // Keep only the origin for the next pairing, even after an app restart.
+        check(prefs.edit().clear().putString("removed_server", server).commit())
+    }
+
     fun load(): DeviceConfig? {
         corrupt = false
         return try { loadConfig() } catch (_: Exception) { corrupt = true; null }
@@ -67,14 +75,15 @@ class DeviceConfigStore(context: Context) {
     }
 
     fun save(config: DeviceConfig) {
-        prefs.edit()
+        check(prefs.edit()
+            .remove("removed_server")
             .remove("wake_key").remove("synced_keep_connected").remove("wake_nonces").remove("last_wake_channel")
             .putBoolean("invalid", false)
             .putString("backend_url", config.backendUrl)
             .putString("device_id", config.deviceId)
             .putString("device_name", config.deviceName)
             .putString("device_token", encrypt(config.deviceToken))
-            .commit()
+            .commit())
     }
 
     private fun encrypt(value: String): String {

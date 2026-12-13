@@ -49,6 +49,33 @@ CryptoKey, wipes temporary byte buffers and discards pending state after success
 failure, timeout, logout or reconnect. It does not persist device passwords,
 derived keys or proofs in browser storage.
 
+## Device removal
+
+The owner can call `DELETE /api/devices/{device_id}` directly, including after
+revocation. The endpoint permits 10 requests per account per hour when rate
+limits are enabled. Repeated deletion returns the same 200 response. Missing
+devices and devices owned by another account return 404.
+
+Deletion revokes access, ends active sessions and clears the name, token hash,
+password verifier, wake key and presence data. Startup adds a nullable
+`devices.deleted_at` column to existing databases. The row retains its ID,
+owner and lifecycle dates for session history. Audit events, including any
+previously recorded names, remain available. A single `device_deleted` event
+records the removal. Connected consoles watching the owner's devices receive
+the event and discard the corresponding local fingerprint. A new pairing
+uses a new ID.
+
+Before clearing the token hash, the server stores a purpose-specific HMAC
+of the ID and token hash in the new nullable `devices.removal_digest` column.
+It cannot authorize a connection. After a credential rejection, Android 0.3.3+
+posts the original bearer token to `/api/devices/{device_id}/removal-status`
+on the paired HTTPS origin, without redirects. Only a matching removal
+returns 200 with `{"device_id":"…","status":"deleted"}`. The app checks both
+fields and the current pairing before removing its local credentials and
+browser approvals. Other results leave them intact. Checks are limited to
+30 per IP per minute. Earlier deletions or a changed server secret require
+manual re-pairing because the server cannot confirm the old token.
+
 ## Security scope
 
 This password proof authorizes a session on the backend. The separate

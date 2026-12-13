@@ -61,6 +61,12 @@
     } else if (["/login", "/register", "/setup"].includes(path)) {
       $("credentialsPage").hidden = false;
       const creating = path !== "/login", setup = path === "/setup";
+      const username = $("username");
+      $("usernameLabel").textContent = creating ? "Nome utente" : "Nome utente o email";
+      username.placeholder = creating ? "Il tuo nome utente" : "Nome utente o email";
+      username.maxLength = creating ? 30 : 255;
+      if (creating) username.pattern = "[a-zA-Z0-9_]{3,30}";
+      else username.removeAttribute("pattern");
       $("authEyebrow").textContent = setup ? "IL PRIMO PASSO" : creating ? "IL TUO NUOVO SPAZIO" : "BENTORNATO";
       $("authTitle").textContent = setup ? "Benvenuto in RemotePocket." : creating ? "Tutto parte da qui." : "Il tuo spazio di controllo.";
       $("authDescription").textContent = setup ? "Crea il primo account e prepara il tuo spazio di gestione." : creating ? "Crea un account per associare e gestire i tuoi dispositivi." : "Accedi per ritrovare i tuoi dispositivi, ovunque siano.";
@@ -69,7 +75,7 @@
       const required = !!config?.email_verification_required;
       $("email").required = creating && required;
       $("emailOptional").hidden = required;
-      $("emailHint").textContent = required ? "Ti invieremo un link per confermare l’indirizzo prima del primo accesso." : "Verifica l’indirizzo per poter recuperare la password.";
+      $("emailHint").textContent = required ? "Ti invieremo un link per confermare l’indirizzo prima del primo accesso." : "Verifica l’indirizzo per usarlo al login e recuperare la password.";
       $("pendingLink").hidden = creating || !required;
       $("passwordConfirm").required = creating; $("password").minLength = creating ? 8 : 1;
       $("password").autocomplete = creating ? "new-password" : "current-password";
@@ -260,7 +266,7 @@
   }
   const eventNames = {
     user_registered: "Account creato", login_success: "Accesso effettuato", login_failed: "Tentativo di accesso non riuscito", login_blocked: "Accesso temporaneamente bloccato",
-    device_registered: "Dispositivo associato", pairing_code_created: "Codice di associazione generato", device_renamed: "Dispositivo rinominato", device_revoked: "Dispositivo revocato", device_connected: "Dispositivo connesso", device_disconnected: "Dispositivo disconnesso",
+    device_registered: "Dispositivo associato", pairing_code_created: "Codice di associazione generato", device_renamed: "Dispositivo rinominato", device_revoked: "Dispositivo revocato", device_deleted: "Dispositivo eliminato", device_connected: "Dispositivo connesso", device_disconnected: "Dispositivo disconnesso",
     session_opened: "Sessione remota aperta", session_closed: "Sessione remota chiusa", session_ended: "Sessione remota terminata", session_failed: "Sessione non riuscita", session_revoked: "Accesso revocato",
     mfa_enabled: "Verifica in due passaggi attivata", mfa_disabled: "Verifica in due passaggi disattivata", mfa_failed: "Verifica del codice non riuscita", mfa_recovery_used: "Codice di recupero utilizzato", mfa_recovery_regenerated: "Codici di recupero rigenerati",
     password_changed: "Password modificata", password_reset: "Password reimpostata", email_change_requested: "Modifica email richiesta", email_verified: "Email verificata", device_woken: "Dispositivo attivato", agent_configured: "Configurazione dispositivo aggiornata",
@@ -338,6 +344,10 @@
     pairingError: message => { $("pairingStatus").textContent = message; },
     authenticated: () => { if (config) config.bootstrap_available = false; recoveryCompleted = false; ready = true; navigate(destination, {replace: true}); loadAccount(); },
     verificationPending: ({email}) => {
+      if (config?.email_verification_required === false) {
+        $("authStatus").textContent = "Accedi con il nome utente e verifica l’email dal tuo account.";
+        return;
+      }
       if (config) config.bootstrap_available = false;
       recoveryCompleted = false;
       $("registrationEmail").value = email;
@@ -352,7 +362,7 @@
     configFailed: () => { $("authStatus").textContent = "Configurazione non disponibile. Ricarica la pagina per riprovare."; },
     recoveryCompleted: ({action}) => {
       recoveryCompleted = true; $("recoveryStatus").className = "notice success";
-      if (action === "verify") $("recoveryStatus").textContent = state.token ? "Email verificata. Puoi tornare al tuo account." : "Email verificata. Ora puoi accedere con nome utente e password.";
+      if (action === "verify") $("recoveryStatus").textContent = state.token ? "Email verificata. Puoi tornare al tuo account." : "Email verificata. Ora puoi accedere con il nome utente o l’email e la tua password.";
       $("newPasswordConfirm").value = "";
       if (["/reset-password", "/verify-email"].includes(location.pathname)) renderRecovery(location.pathname);
     },
@@ -396,7 +406,7 @@
   for (const id of activityFilterIds) $(id).addEventListener("change", () => {
     if (state.token) $("activityRefreshStatus").textContent = "Filtri modificati. Premi Aggiorna attività per applicarli.";
   });
-  function signupWait(error) {
+  function retryMessage(error) {
     const seconds = error.retryAfter;
     if (!Number.isFinite(seconds) || seconds <= 0) return "Troppe richieste. Riprova più tardi.";
     const minutes = Math.ceil(seconds / 60);
@@ -415,7 +425,7 @@
         if (await registerAccount(credentials)) notify("Account creato. Benvenuto in RemotePocket.");
       } else await login(path === "/setup" ? "/api/auth/bootstrap" : "/api/auth/login", credentials);
     } catch (error) {
-      $("authStatus").textContent = creating && error.status === 429 ? signupWait(error) :
+      $("authStatus").textContent = error.status === 429 ? retryMessage(error) :
         error.message === "Failed to fetch" ? "Connessione al server non disponibile. Controlla la rete e riprova." : error.message;
       $("username").value = credentials.username;
       if (credentials.email) $("email").value = credentials.email;
@@ -439,7 +449,7 @@
     } catch (error) {
       if (epoch !== state.authEpoch) return;
       status.className = "notice error";
-      status.textContent = error.status === 429 ? signupWait(error) : "Invio non riuscito. Controlla l’indirizzo e riprova.";
+      status.textContent = error.status === 429 ? retryMessage(error) : "Invio non riuscito. Controlla l’indirizzo e riprova.";
     } finally { resendBusy = false; applyAvailability(); }
   };
   bindForm("mfaForm", "verifyMfaButton");

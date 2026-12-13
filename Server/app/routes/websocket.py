@@ -17,7 +17,7 @@ from app.e2ee import LEASE_SECONDS, PROTOCOL
 from app.webrtc_config import ice_configuration
 from app.models import Device, RemoteSession, User
 from app.rate_limiting import enforce_limit
-from app.routes.devices import publish_device, serialize_device
+from app.routes.devices import publish_device, visible_devices
 from app.security import generate_id, hash_secret
 from app.timeutils import utc_now
 from app.websocket_limits import (
@@ -172,6 +172,15 @@ def _db(websocket: WebSocket) -> Session:
     return websocket.app.state.SessionLocal()
 
 
+async def _publish_session_device(websocket: WebSocket, device_id: str) -> None:
+    # A peer can disconnect or start another session while notifications await I/O.
+    # Read the latest committed state and release the connection before sending.
+    with _db(websocket) as db:
+        device = db.get(Device, device_id)
+    if device is not None:
+        await publish_device(websocket, device)
+
+
 async def _end_sessions(
     db: Session,
     websocket: WebSocket,
@@ -184,6 +193,7 @@ async def _end_sessions(
     manager = websocket.app.state.ws_manager
     now = utc_now()
     notifications = []
+    changed_devices = set()
     for session_id in session_ids:
         session = db.get(RemoteSession, session_id)
         if session is None or session.status != "in_session":
@@ -193,9 +203,11 @@ async def _end_sessions(
         session.end_reason = reason
         device = db.get(Device, session.device_id)
         if device and device.revoked_at is None:
-            device.status = (
-                "online" if manager.is_device_online(device.id) else "offline"
-            )
+            status = "online" if manager.is_device_online(device.id) else "offline"
+            # Device disconnects already set and publish offline in _cleanup_device.
+            if device.status != status:
+                device.status = status
+                changed_devices.add(device.id)
         write_audit(
             db,
             "session_closed",
@@ -225,6 +237,8 @@ async def _end_sessions(
             await manager.send_to_device(device_id, message)
         if notify_console:
             await manager.send_to_console(connection_id, message)
+    for device_id in changed_devices:
+        await _publish_session_device(websocket, device_id)
 
 
 @router.websocket("/device/ws")
@@ -560,13 +574,10 @@ async def _serve_console(websocket: WebSocket, db: Session):
                         }
                     )
                     continue
-                devices = db.scalars(
-                    select(Device).where(Device.owner_id == user.id)
-                ).all()
                 await websocket.send_json(
                     {
                         "type": "device_list",
-                        "devices": [serialize_device(device) for device in devices],
+                        "devices": visible_devices(db, user.id),
                     }
                 )
             elif message_type in {"session_challenge_request", "session_start_request"}:
@@ -872,3 +883,4 @@ async def _handle_session_start(
             **configuration,
         }
     )
+    await _publish_session_device(websocket, device.id)

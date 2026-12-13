@@ -114,6 +114,12 @@ async function main() {
     assert.equal(channelDescription.label, "rp-e2ee-v1");
     assert.equal(channelDescription.ordered, true);
     assert.equal(channelDescription.maxRetransmits, null);
+    await consolePage.waitForFunction(async () => (await session.connectionPath())?.route, undefined, {timeout: 5000});
+    const pathStats = await consolePage.evaluate(() => session.connectionPath());
+    if (!iceServers.length) assert.equal(pathStats.route, "p2p");
+    if (iceTransportPolicy === "relay") assert.equal(pathStats.route, "turn");
+    assert.ok(pathStats.rttMs === null || (Number.isFinite(pathStats.rttMs) && pathStats.rttMs >= 0));
+    results.push(`session reports selected ${pathStats.route} path and RTT ${pathStats.rttMs ?? "unavailable"} ms`);
     if (iceTransportPolicy === "relay") {
       const selectedCandidates = async page => page.evaluate(async () => {
         const connection = globalThis.session?.pc || globalThis.peer;
@@ -154,6 +160,9 @@ async function main() {
     assert.equal(await consolePage.evaluate(() => session.sendInput({type: "input_global_action", sessionId: "ses_native", action: "BACK"})), true);
     await phonePage.waitForFunction(() => receivedInputs.length === 2);
     const inputs = await phonePage.evaluate(() => receivedInputs);
+    const counters = await consolePage.evaluate(() => [session.receivedBytes, session.sentBytes]);
+    assert.equal(counters[0], sentPacket.length + Math.ceil(sentPacket.length / 200) * 16);
+    assert.equal(counters[1], inputs.reduce((total, input) => total + Buffer.byteLength(JSON.stringify(input)), 0));
     assert.deepEqual(inputs.map(message => message.seq), [1, 2]);
     assert.equal(inputs[0].text, "caffè ☕");
     assert.equal(await consolePage.evaluate(() => controls.some(message => message.type.startsWith("input_"))), false);

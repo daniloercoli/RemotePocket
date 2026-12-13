@@ -43,6 +43,11 @@
     <string name="state_reconnecting">Connessione persa: riconnessione in corso…</string>
     <string name="state_paused">Controllo sospeso. Nessuna connessione remota.</string>
     <string name="state_invalid">Credenziali non valide. Associa di nuovo il dispositivo.</string>
+    <string name="badge_removed">Rimosso</string>
+    <string name="removed_title">Dispositivo rimosso dalla console</string>
+    <string name="state_removed">L’associazione precedente non è più valida. Le credenziali e le autorizzazioni delle console sono state eliminate da questo telefono.</string>
+    <string name="removal_next_title">Dove trovo il nuovo codice?</string>
+    <string name="removal_next_steps">Nella console web apri Dispositivi e scegli «Associa dispositivo». Inserisci il codice su questo telefono e verifica di nuovo le impronte alla prima connessione.</string>
     <string name="e2ee_identity_title">Identità e console autorizzate</string>
     <string name="e2ee_identity_unavailable">Identità crittografica non disponibile. Il controllo remoto resta bloccato.</string>
     <string name="e2ee_device_fingerprint">Impronta del dispositivo · SHA-256</string>

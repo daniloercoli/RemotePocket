@@ -10,7 +10,7 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import func, select, text
+from sqlalchemy import func, inspect, select, text
 
 from app.account_service import AccountService, decrypt
 from app.config import Settings
@@ -399,6 +399,11 @@ def test_old_registration_links_cannot_be_used_or_mailed_after_upgrade(
         db.execute(text("ALTER TABLE email_verifications DROP COLUMN issued_at"))
     init_db(engine)
     init_db(engine)
+    columns = inspect(engine).get_columns("email_verifications")
+    issued = next(column for column in columns if column["name"] == "issued_at")
+    assert issued["nullable"]
+    expected = EmailVerification.issued_at.type.compile(dialect=engine.dialect)
+    assert issued["type"].compile(dialect=engine.dialect) == expected
     assert verify(public, old) == 400
     outbox = public.app.state.email_outbox
     monkeypatch.setattr(outbox, "send", lambda *_: pytest.fail("Legacy link sent"))
@@ -440,7 +445,8 @@ def test_new_registration_has_full_confirmation_window(public):
 
 
 @pytest.mark.parametrize("path", ["/api/auth/bootstrap", "/api/auth/register"])
-def test_confirmation_required_before_any_session(public, path):
+@pytest.mark.parametrize("identifier", [CREDENTIALS["username"], ADDRESS.upper()])
+def test_confirmation_required_before_any_session(public, path, identifier):
     config = public.get("/api/auth/config").json()
     assert config["email_verification_required"] and config["email_available"]
     assert public.post(path, json=CREDENTIALS).status_code == 400
@@ -450,11 +456,12 @@ def test_confirmation_required_before_any_session(public, path):
     assert response.json()["verification_required"] is True
     assert set(response.json()) == {"message", "verification_required"}
     assert not public.get("/api/auth/config").json()["bootstrap_available"]
+    credentials = {**CREDENTIALS, "username": identifier}
     wrong = public.post(
-        "/api/auth/login", json={**CREDENTIALS, "password": "WrongPassword9!"}
+        "/api/auth/login", json={**credentials, "password": "WrongPassword9!"}
     )
     assert wrong.status_code == 401 and "code" not in wrong.json()
-    login = public.post("/api/auth/login", json=CREDENTIALS)
+    login = public.post("/api/auth/login", json=credentials)
     assert login.status_code == 403
     assert login.json()["code"] == "email_verification_required"
     with public.app.state.SessionLocal() as db:
@@ -463,7 +470,7 @@ def test_confirmation_required_before_any_session(public, path):
     token = latest_link(public)
     assert verify(public, token) == 200
     assert verify(public, token) == 400
-    login = public.post("/api/auth/login", json=CREDENTIALS)
+    login = public.post("/api/auth/login", json=credentials)
     assert login.status_code == 200
     headers = {"Authorization": "Bearer " + login.json()["access_token"]}
     assert public.get("/api/auth/me", headers=headers).json()["email_verified"]

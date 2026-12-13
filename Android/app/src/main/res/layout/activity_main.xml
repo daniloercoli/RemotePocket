@@ -99,6 +99,21 @@
                 android:id="@+id/pause"
                 android:background="@drawable/bg_on_blue"
                 android:visibility="gone" />
+            <Button style="@style/Action"
+                android:id="@+id/pair_removed"
+                android:background="@drawable/bg_on_blue"
+                android:text="@string/pair_device"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Block.Card"
+            android:id="@+id/removal_guide"
+            android:visibility="gone">
+            <TextView style="@style/Body.Heading"
+                android:drawableStart="@drawable/ic_code"
+                android:text="@string/removal_next_title" />
+            <TextView style="@style/Body"
+                android:text="@string/removal_next_steps" />
         </LinearLayout>
 
         <LinearLayout style="@style/Block.Card"

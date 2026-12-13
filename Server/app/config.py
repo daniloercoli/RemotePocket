@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     secret_key: str = Field(default="", repr=False)
     access_token_ttl_minutes: int = Field(default=60, ge=1, le=1440)
     refresh_token_ttl_days: int = Field(default=30, ge=1, le=30)
+    password_reset_ttl_minutes: int = Field(default=10, ge=1, le=60)
     max_login_attempts: int = Field(default=5, ge=1, le=10)
     lockout_duration_minutes: int = Field(default=15, ge=5, le=60)
     login_window_minutes: int = Field(default=15, ge=1, le=1440)

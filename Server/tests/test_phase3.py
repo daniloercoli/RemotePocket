@@ -5,10 +5,12 @@ from datetime import timedelta
 import pyotp
 import pytest
 from cryptography.fernet import Fernet
+from pydantic import ValidationError
 from sqlalchemy import func, select, text
 
 from app.account_service import AccountService, decrypt
 from app.auth_service import AuthenticationError
+from app.config import Settings
 from app.database import create_db_engine, init_db
 from app.models import (
     AuditLog,
@@ -19,8 +21,8 @@ from app.models import (
     User,
 )
 from app.security import hash_secret
-from app.timeutils import utc_now
-from tests.conftest import request_session, register_device, create_reset_token
+from app.timeutils import naive_utc, utc_now
+from tests.conftest import create_reset_token, register_device, request_session
 
 PASSWORD = "Quercia!Viola7Sentiero"
 
@@ -284,6 +286,62 @@ def test_email_superseded_expired_and_concurrent(secured):
 
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(verify, range(2))) == [False, True]
+
+
+def test_password_reset_ttl_in_dotenv(tmp_path, monkeypatch):
+    key = "MYDESK_PASSWORD_RESET_TTL_MINUTES"
+    monkeypatch.delenv(key, raising=False)
+    assert Settings(_env_file=None).password_reset_ttl_minutes == 10
+    env = tmp_path / ".env"
+    env.write_text(f"{key}=60\n")
+    assert Settings(_env_file=env).password_reset_ttl_minutes == 60
+    for invalid in ("0", "61", "abc"):
+        env.write_text(f"{key}={invalid}\n")
+        with pytest.raises(ValidationError, match="password_reset_ttl_minutes"):
+            Settings(_env_file=env)
+
+
+@pytest.mark.parametrize(
+    "minutes, elapsed, expected",
+    [(10, 599, 200), (10, 600, 400), (1, 60, 400), (17, 601, 200)],
+)
+def test_password_reset_email_and_deadline(
+    secured, monkeypatch, minutes, elapsed, expected
+):
+    client, _ = secured
+    state = client.app.state
+    state.settings.password_reset_ttl_minutes = minutes
+    with state.SessionLocal.begin() as db:
+        user = db.scalar(select(User))
+        user.email = "owner@example.com"
+        user.email_verified = True
+    sent = []
+    monkeypatch.setattr(
+        state.email_outbox, "send", lambda email, body, identifier: sent.append(body)
+    )
+    response = client.post(
+        "/api/auth/password-reset-request", json={"email": "owner@example.com"}
+    )
+    assert response.status_code == 202
+    now = utc_now()
+    monkeypatch.setattr("app.auth_service.utc_now", lambda: now)
+    assert state.email_outbox.process_one()
+    duration = "1 minuto" if minutes == 1 else f"{minutes} minuti"
+    assert f"({duration})" in sent[0]
+    token = sent[0].split("#reset=")[1]
+    with state.SessionLocal() as db:
+        link = db.scalar(select(PasswordResetToken))
+        assert link.token_hash == hash_secret(token)
+        assert naive_utc(link.expires_at) == now + timedelta(minutes=minutes)
+
+    now += timedelta(seconds=elapsed)
+    data = {"token": token, "new_password": "Copper!Meadow8Falcon-new"}
+    result = client.post("/api/auth/password-reset", json=data)
+    assert result.status_code == expected
+    if expected == 200:
+        assert client.post("/api/auth/password-reset", json=data).status_code == 400
+    else:
+        assert result.json()["detail"] == "Invalid or expired reset token"
 
 
 def test_outbox_unknown_retry_stable_token_and_scrubbing(secured, monkeypatch):

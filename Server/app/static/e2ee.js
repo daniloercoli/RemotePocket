@@ -180,6 +180,17 @@ const RemotePocketE2EE = (() => {
     return pin;
   }
 
+  async function forgetPin(ownerId, deviceId) {
+    const key = scopeKey(ownerId, deviceId);
+    const db = await openDatabase();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("pins", "readwrite");
+      tx.objectStore("pins").delete(key);
+      tx.oncomplete = resolve;
+      tx.onerror = tx.onabort = () => reject(new Error("Impronta non rimossa."));
+    });
+  }
+
   async function sha256(value) {
     const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
     return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
@@ -210,6 +221,37 @@ const RemotePocketE2EE = (() => {
     return `RP-E2EE-SDP-1\n${message.kind}\n${message.deviceId}\n${message.sessionId}\n${message.browserKeyId}\n${message.nonce}\n${message.offerHash}\n${hash}\n`;
   }
 
+  // Only the selected ICE pair describes the route. Gathering relay candidates
+  // or having a TURN server configured does not mean that traffic uses it.
+  async function selectedPath(pc) {
+    let local, remote, rttMs = null;
+    try {
+      const report = await pc.getStats();
+      const records = [...report.values()];
+      const transport = records.find(item => item.type === "transport" && item.selectedCandidatePairId);
+      const pair = transport ? report.get(transport.selectedCandidatePairId)
+        : records.find(item => item.type === "candidate-pair" && item.selected === true);
+      if (pair?.type === "candidate-pair" && pair.state === "succeeded") {
+        local = report.get(pair.localCandidateId)?.candidateType;
+        remote = report.get(pair.remoteCandidateId)?.candidateType;
+        if (Number.isFinite(pair.currentRoundTripTime) && pair.currentRoundTripTime >= 0) {
+          rttMs = Math.round(pair.currentRoundTripTime * 1000);
+        }
+      }
+    } catch { /* Some browsers expose the selected path only via the ICE transport. */ }
+    if (!local && !remote) {
+      try {
+        const pair = pc.sctp?.transport?.iceTransport?.getSelectedCandidatePair?.();
+        local = pair?.local?.type;
+        remote = pair?.remote?.type;
+      } catch { /* Diagnostics must never interrupt a session. */ }
+    }
+    const direct = ["host", "srflx", "prflx"];
+    const route = local === "relay" || remote === "relay" ? "turn"
+      : direct.includes(local) && direct.includes(remote) ? "p2p" : null;
+    return {route, rttMs};
+  }
+
   class Session {
     constructor(options) {
       Object.assign(this, options);
@@ -220,6 +262,8 @@ const RemotePocketE2EE = (() => {
       this.answerVerified = false;
       this.lastFrameId = -1;
       this.seq = 0;
+      this.receivedBytes = 0;
+      this.sentBytes = 0;
       this.signals = Promise.resolve();
       this.devicePin = normalizeFingerprint(options.devicePin);
     }
@@ -272,6 +316,7 @@ const RemotePocketE2EE = (() => {
           try {
             this.ensureLive();
             if (!this.ready || !(event.data instanceof ArrayBuffer)) throw new Error("Dati ricevuti fuori dal canale verificato.");
+            this.receivedBytes += event.data.byteLength;
             this.receiveChunk(event.data);
           } catch (error) {this.close(error.message);}
         };
@@ -343,6 +388,12 @@ const RemotePocketE2EE = (() => {
       } catch (error) {this.close(error.message);}
     }
 
+    async connectionPath() {
+      if (!this.ready || this.closed) return null;
+      const path = await selectedPath(this.pc);
+      return this.ready && !this.closed ? path : null;
+    }
+
     sendInput(message) {
       try {
         this.ensureLive();
@@ -350,8 +401,10 @@ const RemotePocketE2EE = (() => {
             !["input_tap", "input_swipe", "input_text", "input_global_action"].includes(message.type)) return false;
         if (this.channel.bufferedAmount > 256 * 1024 || this.seq >= Number.MAX_SAFE_INTEGER) throw new Error("Canale di controllo congestionato. Riapri la sessione.");
         const payload = JSON.stringify({...message, seq: this.seq + 1});
-        if (new TextEncoder().encode(payload).length > 64 * 1024) throw new Error("Comando troppo grande.");
+        const bytes = new TextEncoder().encode(payload).length;
+        if (bytes > 64 * 1024) throw new Error("Comando troppo grande.");
         this.channel.send(payload);
+        this.sentBytes += bytes;
         this.seq++;
         return true;
       } catch (error) {this.close(error.message); return false;}
@@ -405,5 +458,5 @@ const RemotePocketE2EE = (() => {
   }
 
   return {VERSION, encode, decode, fingerprint, normalizeFingerprint, importPublicKey, sign, verify,
-    formatFingerprint, createIdentity, identity, getPin, pinDevice, sha256, transcript, Session};
+    formatFingerprint, createIdentity, identity, getPin, pinDevice, forgetPin, sha256, transcript, Session};
 })();

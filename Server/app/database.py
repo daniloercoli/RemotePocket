@@ -82,7 +82,12 @@ def init_db(engine: Engine) -> None:
         existing = set(inspector.get_table_names())
         if existing:
             # Inspect before any DDL: never partially upgrade a previous database.
-            additions = {"connection_mode", "wake_key_encrypted"}
+            additions = {
+                "connection_mode",
+                "wake_key_encrypted",
+                "deleted_at",
+                "removal_digest",
+            }
             missing_device_columns = set()
             add_verification_time = False
             add_registration_flag = False
@@ -123,14 +128,21 @@ def init_db(engine: Engine) -> None:
                 )
                 models.pending_signup_index.create(connection, checkfirst=True)
             if add_verification_time:
-                time_type = models.EmailVerification.issued_at.type.compile(
-                    dialect=engine.dialect
-                )
-                connection.execute(
-                    text(
-                        f"ALTER TABLE email_verifications ADD COLUMN issued_at {time_type}"
+                # Match DateTime(timezone=True) on both supported databases.
+                # Leave existing rows NULL so legacy links cannot be reused.
+                if engine.dialect.name == "postgresql":
+                    connection.execute(
+                        text(
+                            "ALTER TABLE email_verifications ADD COLUMN issued_at "
+                            "TIMESTAMP WITH TIME ZONE"
+                        )
                     )
-                )
+                else:
+                    connection.execute(
+                        text(
+                            "ALTER TABLE email_verifications ADD COLUMN issued_at DATETIME"
+                        )
+                    )
             if "connection_mode" in missing_device_columns:
                 connection.execute(
                     text(
@@ -141,6 +153,18 @@ def init_db(engine: Engine) -> None:
             if "wake_key_encrypted" in missing_device_columns:
                 connection.execute(
                     text("ALTER TABLE devices ADD COLUMN wake_key_encrypted TEXT")
+                )
+            if "deleted_at" in missing_device_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE devices ADD COLUMN deleted_at TIMESTAMP WITH TIME ZONE"
+                    )
+                    if engine.dialect.name == "postgresql"
+                    else text("ALTER TABLE devices ADD COLUMN deleted_at DATETIME")
+                )
+            if "removal_digest" in missing_device_columns:
+                connection.execute(
+                    text("ALTER TABLE devices ADD COLUMN removal_digest VARCHAR(64)")
                 )
         Base.metadata.create_all(connection)
         connection.execute(

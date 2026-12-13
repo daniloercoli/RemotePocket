@@ -182,8 +182,13 @@ Canonical wire text: `RPW1 <deviceId> <expiryUnixSeconds> <nonce> <mac>`.
 | --- | --- | --- |
 | `PUT /api/devices/{id}/agent-configuration` | Device bearer token for that ID | Body `{"connection_mode":"on_demand"}` or `persistent`; returns `connection_mode`, `wake_protocol: RPW1`, `wake_key`. Repeated setup preserves the key. |
 | `POST /api/devices/{id}/wake-message` | Logged-in device owner | Returns `message` and `expires_at`. Ten requests/minute per owner, three/minute per device. |
-| `device_list_request` with `watch: true` | Existing console WebSocket | Opts into `device_changed` events; older clients are not sent new unsolicited events. |
+| `device_list_request` with `watch: true` | Existing console WebSocket | Subscribes this owner's console to `device_changed` events, including session start and end. |
 | `device_hello.wake` | Existing device WebSocket | Optional `{channel: sms\|telegram, nonce}`; audit records the channel reported by the authenticated agent. |
+
+When a session ends, all subscribed consoles receive the current device state.
+The console enables **Apri sessione** as soon as the device is online again.
+The 30-second refresh remains a fallback. A pending refresh preserves any
+device updates received over the WebSocket while the request was in flight.
 
 Key provisioning requires configured encryption (`503` otherwise). Wake generation
 requires completed agent configuration (`409` otherwise); revoked/foreign devices

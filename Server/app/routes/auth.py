@@ -31,6 +31,11 @@ class AuthRequest(BaseModel):
     password: str = Field(min_length=8, max_length=200)
 
 
+class LoginRequest(AuthRequest):
+    # Keep the existing wire field. Only login accepts an address as an alias.
+    username: Username | Annotated[EmailStr, Field(max_length=255)]
+
+
 class RegisterRequest(AuthRequest):
     email: EmailStr | None = Field(default=None, max_length=255)
 
@@ -148,7 +153,7 @@ def register_user(
     ],
 )
 def login_owner(
-    payload: AuthRequest, request: Request, db: Annotated[Session, Depends(get_db)]
+    payload: LoginRequest, request: Request, db: Annotated[Session, Depends(get_db)]
 ):
     try:
         result = AuthService(

@@ -46,12 +46,13 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         val store = DeviceConfigStore(this)
         form = PairingForm(findViewById(R.id.pairing), store.load(), ::pairDevice)
+        store.removedServer?.let { form.reset(null, it) }
         editing = savedInstanceState?.getBoolean("editing") == true
         showOptions(savedInstanceState?.getBoolean("options") == true)
         findViewById<View>(R.id.screen_warning).visible(Build.VERSION.SDK_INT < 30)
-        adaptHeader()
         click(R.id.accessibility) { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
         click(R.id.pair_again) { editPairing(true) }
+        click(R.id.pair_removed) { editPairing(true) }
         click(R.id.cancel_pair) { editPairing(false) }
         click(R.id.pause) { AgentController.pause(this) }
         click(R.id.connect) { AgentController.connectManually() }
@@ -96,10 +97,10 @@ class MainActivity : Activity() {
 
     private fun View.visible(show: Boolean) { visibility = if (show) View.VISIBLE else View.GONE }
 
-    private fun adaptHeader() {
+    private fun adaptHeader(removed: Boolean) {
         val configuration = resources.configuration
         val width = configuration.screenWidthDp / configuration.fontScale
-        findViewById<View>(R.id.illustration).visible(width >= 310 && configuration.fontScale <= 1.25f)
+        findViewById<View>(R.id.illustration).visible(!removed && width >= 310 && configuration.fontScale <= 1.25f)
         if (width < 350) {
             findViewById<LinearLayout>(R.id.heading).orientation = LinearLayout.VERTICAL
             findViewById<View>(R.id.brand).layoutParams = LinearLayout.LayoutParams(
@@ -152,7 +153,8 @@ class MainActivity : Activity() {
 
     private fun editPairing(edit: Boolean) {
         editing = edit
-        form.reset(DeviceConfigStore(this).load())
+        val store = DeviceConfigStore(this)
+        form.reset(store.load(), store.removedServer)
         renderState(AgentController.state)
         findViewById<ScrollView>(R.id.scroll).scrollTo(0, 0)
     }
@@ -160,6 +162,7 @@ class MainActivity : Activity() {
     override fun onStart() { super.onStart(); AgentController.observe(listener); E2eeConsentController.observe(consentListener) }
     override fun onResume() {
         super.onResume(); resumed = true; AgentController.refresh(this)
+        AgentController.recheckRejectedPairing(this)
         renderDiagnostics()
         renderConsent(E2eeConsentController.pending)
     }
@@ -190,8 +193,22 @@ class MainActivity : Activity() {
         val store = DeviceConfigStore(this)
         val config = store.load()
         val paired = config != null
-        renderHeader(state, config)
+        val removed = !paired && store.removedServer != null
+        val notice = removed && !editing
+        val action = findViewById<View>(R.id.pair_removed)
+        if (notice && action.visibility != View.VISIBLE) {
+            form.reset(null, store.removedServer)
+            findViewById<ScrollView>(R.id.scroll).scrollTo(0, 0)
+        }
+        action.visible(notice)
+        findViewById<View>(R.id.removal_guide).visible(notice)
+        renderHeader(when {
+            notice -> State.REMOVED
+            removed -> State.UNPAIRED
+            else -> state
+        }, config)
         form.display(paired, editing)
+        if (notice) findViewById<View>(R.id.pairing).visible(false)
         findViewById<View>(R.id.dashboard).visible(paired && !editing)
         findViewById<View>(R.id.remove).visible((paired || store.corrupt) && !editing)
         findViewById<Button>(R.id.pause).apply {
@@ -232,6 +249,7 @@ class MainActivity : Activity() {
             State.RECONNECTING -> R.string.badge_reconnecting to R.string.state_reconnecting
             State.PAUSED -> R.string.badge_paused to R.string.state_paused
             State.INVALID -> R.string.badge_invalid to R.string.state_invalid
+            State.REMOVED -> R.string.badge_removed to R.string.state_removed
         }
         val (foreground, background) = when (state) {
             State.ONLINE, State.ACTIVE -> R.color.success to R.color.success_tint
@@ -244,7 +262,10 @@ class MainActivity : Activity() {
             compoundDrawableTintList = getColorStateList(foreground)
             backgroundTintList = getColorStateList(background)
         }
-        findViewById<TextView>(R.id.title).text = config?.deviceName ?: getString(R.string.setup_title)
+        val removed = state == State.REMOVED
+        adaptHeader(removed)
+        findViewById<TextView>(R.id.title).text = config?.deviceName ?:
+            getString(if (removed) R.string.removed_title else R.string.setup_title)
         findViewById<TextView>(R.id.description).setText(description)
         findViewById<TextView>(R.id.server).apply {
             visible(config != null)
