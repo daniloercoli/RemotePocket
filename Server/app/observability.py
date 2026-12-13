@@ -85,7 +85,10 @@ class ObservabilityMiddleware:
                     for key, value in (
                         scope.get("state", {}).get("rate_limit_headers", {}).items()
                     ):
-                        response_headers[key] = value
+                        # A later limiter may have rejected the request. Preserve
+                        # its explicit 429 headers over the earlier IP allowance.
+                        if status != 429 or key not in response_headers:
+                            response_headers[key] = value
                     response_headers["X-Content-Type-Options"] = "nosniff"
                     response_headers["X-Frame-Options"] = "DENY"
                     response_headers["Referrer-Policy"] = "no-referrer"

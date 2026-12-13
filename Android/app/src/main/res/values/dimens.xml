@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="content_width">-1px</dimen>
+    <dimen name="art_width">134dp</dimen>
+    <dimen name="gutter">18dp</dimen>
+</resources>

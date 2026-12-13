@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import math
 import time
+from ipaddress import IPv6Address, IPv6Network
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response
@@ -13,13 +14,18 @@ from app.dependencies import get_current_user
 from app.models import User
 
 
-def enforce_limit(app, scope, key, amount, seconds, *, request=None):
+def enforce_limit(app, scope, key, amount, seconds, *, request=None, check_only=False):
     if not app.state.settings.rate_limit_enabled:
         return {}
     item = RateLimitItemPerSecond(amount, seconds)
     limiter = app.state.rate_limiter
     try:
-        accepted = limiter.hit(item, scope, key)
+        if check_only:
+            if limiter.test(item, scope, key):
+                return {}
+            accepted = False
+        else:
+            accepted = limiter.hit(item, scope, key)
         reset, remaining = limiter.get_window_stats(item, scope, key)
     except Exception as error:
         raise HTTPException(503, "Rate limit service unavailable") from error
@@ -39,20 +45,33 @@ def enforce_limit(app, scope, key, amount, seconds, *, request=None):
     return headers
 
 
-def recipient_limit(request, email, scope, owner=""):
+def recipient_limit(request, email, scope, owner="", *, expose_headers=True):
     settings = request.app.state.settings
     key = hmac.new(
         settings.secret_key.encode(), email.encode(), hashlib.sha256
     ).hexdigest()
     if owner:
         enforce_limit(request.app, scope + "-owner", owner, 3, 3600, request=request)
+    if owner or scope == "verification":
         enforce_limit(request.app, scope + "-interval", key, 1, 60, request=request)
     # The recipient budget must be shared across owners and issuance endpoints.
     headers = enforce_limit(request.app, scope, key, 3, 3600, request=request)
-    request.state.rate_limit_headers = headers
+    if expose_headers:
+        request.state.rate_limit_headers = headers
 
 
-def rate_limit(scope, amount, seconds, *, per_user=False):
+def registration_source(host: str) -> str:
+    """Pool IPv6 privacy addresses within a /64 and normalize mapped IPv4."""
+    try:
+        address = IPv6Address(host)
+    except ValueError:
+        return host
+    if address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(IPv6Network((address, 64), strict=False))
+
+
+def rate_limit(scope, amount, seconds, *, per_user=False, group_ipv6=False):
     def apply(request, response, key):
         settings = request.app.state.settings
         count = getattr(settings, amount) if isinstance(amount, str) else amount
@@ -72,8 +91,7 @@ def rate_limit(scope, amount, seconds, *, per_user=False):
     else:
 
         def dependency(request: Request, response: Response):
-            apply(
-                request, response, request.client.host if request.client else "unknown"
-            )
+            host = request.client.host if request.client else "unknown"
+            apply(request, response, registration_source(host) if group_ipv6 else host)
 
     return Depends(dependency)

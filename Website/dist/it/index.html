@@ -4,11 +4,11 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Aiuta i tuoi genitori con il telefono Android dal browser. RemotePocket prepara un servizio gratuito in hosting e permette anche di usare un server proprio.">
+    <meta name="description" content="Aiuta i tuoi genitori con il telefono Android dal browser. Crea un account gratuito su RemotePocket o usa un server tuo.">
     <meta name="theme-color" content="#f3f8ff">
     <title>RemotePocket — I tuoi dispositivi, a portata di mano</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23275fc4'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='31' font-weight='700' letter-spacing='-2' fill='%23ffffff'%3ERP%3C/text%3E%3C/svg%3E">
-    <link rel="stylesheet" href="../styles.css">
+    <link rel="stylesheet" href="../styles.css?v=console">
   </head>
   <body>
     <a class="skip-link" href="#main">Vai al contenuto</a>
@@ -24,7 +24,7 @@
           <a href="#open-source">Open source</a>
           <a href="#how-it-works">Come iniziare</a>
           <a href="#contact">Contatti</a>
-          <button class="app-link" type="button" disabled aria-describedby="service-availability">Accedi · presto</button>
+          <a class="app-link" href="https://app.remotepocket.ercoliconsulting.eu/login">Accedi</a>
         </nav>
         <nav class="language-switch" aria-label="Lingua">
           <a href="../index.html" lang="en" hreflang="en" aria-label="English" title="English"><span aria-hidden="true"><svg viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="48" fill="#00247d"/><path d="M0 0L64 48M64 0L0 48" stroke="#fff" stroke-width="8"/><path d="M0 0L64 48M64 0L0 48" stroke="#cf142b" stroke-width="4"/><path d="M32 0v48M0 24h64" stroke="#fff" stroke-width="8"/><path d="M32 0v48M0 24h64" stroke="#cf142b" stroke-width="4"/></svg></span> EN</a>
@@ -38,50 +38,82 @@
           <div class="hero-grid">
             <div>
               <h1 id="hero-title">Assistenza remota.<br><span>Gratis. Semplice. Tuo.</span></h1>
-              <p class="hero-description">Aiuta i tuoi genitori con il telefono Android dal browser. Il nostro servizio gratuito sarà presto disponibile. Puoi già scaricare il codice sorgente e usare un tuo server RemotePocket.</p>
+              <p class="hero-description">Aiuta i tuoi genitori con il telefono Android dal browser. Crea un account gratuito, associa il telefono e dai una mano anche a distanza.</p>
+            </div>
+            <div class="console-preview" role="group" aria-label="Schermate del pannello di amministrazione">
+              <input type="radio" name="preview" id="preview-overview" checked>
+              <label for="preview-overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Panoramica</label>
+              <input type="radio" name="preview" id="preview-devices">
+              <label for="preview-devices"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 5h4M11 19h2"/></svg>Dispositivi</label>
+              <input type="radio" name="preview" id="preview-activity">
+              <label for="preview-activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Attività</label>
+              <a class="preview-overview" href="../screenshots/overview.webp">
+                <picture>
+                  <source media="(max-width: 36rem)" srcset="../screenshots/overview-mobile.webp" width="800" height="1336">
+                  <img src="../screenshots/overview.webp" width="2640" height="1956" alt="Panoramica con il Galaxy di mamma e il tablet di casa online, il Pixel di papà offline.">
+                </picture>
+                <span>Schermata completa <span aria-hidden="true">↗</span></span>
+              </a>
+              <a class="preview-devices" href="../screenshots/devices.webp">
+                <picture>
+                  <source media="(max-width: 36rem)" srcset="../screenshots/devices-mobile.webp" width="800" height="1336">
+                  <img src="../screenshots/devices.webp" width="2640" height="1956" loading="lazy" alt="Scheda del Galaxy di mamma con i comandi per aprire una sessione o attivare il telefono via SMS o Telegram.">
+                </picture>
+                <span>Schermata completa <span aria-hidden="true">↗</span></span>
+              </a>
+              <a class="preview-activity" href="../screenshots/activity.webp">
+                <picture>
+                  <source media="(max-width: 36rem)" srcset="../screenshots/activity-mobile.webp" width="800" height="1336">
+                  <img src="../screenshots/activity.webp" width="2640" height="1956" loading="lazy" alt="Registro delle attività con apertura e chiusura di una sessione sul Galaxy di mamma.">
+                </picture>
+                <span>Schermata completa <span aria-hidden="true">↗</span></span>
+              </a>
+              <p>Console con dispositivi di esempio</p>
+            </div>
+            <div>
               <p class="origin-note">Ho creato RemotePocket per aiutare i miei genitori da un browser autorizzato insieme, senza chiedere loro di approvare di nuovo quel browser a ogni sessione.</p>
               <div class="hero-actions">
-                <button class="button button-primary" type="button" disabled aria-describedby="service-availability">Disponibile presto</button>
-                <a class="button button-secondary" href="https://github.com/daniloercoli/RemotePocket">Codice su GitHub <span aria-hidden="true">↗</span></a>
+                <a class="button button-primary" href="https://app.remotepocket.ercoliconsulting.eu/download/RemotePocket.apk" aria-describedby="service-availability">Scarica per Android (APK) <span aria-hidden="true">↓</span></a>
+                <a class="button button-secondary" href="https://app.remotepocket.ercoliconsulting.eu/register">Crea un account <span aria-hidden="true">→</span></a>
               </div>
-              <p class="availability" id="service-availability"><span class="status-label">Disponibile presto</span> Registrazione e accesso al servizio pubblico non sono ancora aperti. Il codice sorgente è già disponibile su GitHub.</p>
+              <p class="availability" id="service-availability"><span class="status-label">Android 11+</span> Per vedere lo schermo serve Android 11 o successivo. L’app ha già l’indirizzo del portale.</p>
             </div>
-            <aside class="connection" aria-labelledby="connection-title">
-              <h2 id="connection-title" class="eyebrow">Come ti colleghi</h2>
-              <ol class="connection-list">
-                <li><span class="connection-number" aria-hidden="true">01</span><div><h3>Il tuo browser</h3><p>Vedi lo schermo. Invia un tocco.</p></div></li>
-                <li><span class="connection-number" aria-hidden="true">02</span><div><h3>Il server RemotePocket</h3><p>Autorizza le sessioni e coordina il collegamento.</p></div></li>
-                <li><span class="connection-number" aria-hidden="true">03</span><div><h3>Il tuo dispositivo Android</h3><p>Approva il browser. Mantiene il controllo.</p></div></li>
-              </ol>
-              <p class="connection-note"><a href="#on-demand">Attivalo con un SMS o un messaggio Telegram</a> quando serve. Chi usa il telefono può mettere in pausa il controllo dall’app Android.</p>
-            </aside>
           </div>
+          <aside class="connection" aria-labelledby="connection-title">
+            <h2 id="connection-title" class="eyebrow">Come ti colleghi</h2>
+            <ol class="connection-list">
+              <li><span class="connection-number" aria-hidden="true">01</span><div><h3>Il tuo browser</h3><p>Vedi lo schermo. Invia un tocco.</p></div></li>
+              <li><span class="connection-number" aria-hidden="true">02</span><div><h3>Il server RemotePocket</h3><p>Autorizza le sessioni e coordina il collegamento.</p></div></li>
+              <li><span class="connection-number" aria-hidden="true">03</span><div><h3>Il tuo dispositivo Android</h3><p>Approva il browser. Mantiene il controllo.</p></div></li>
+            </ol>
+            <p class="connection-note"><a href="#on-demand">Attivalo con un SMS o un messaggio Telegram</a> quando serve. Chi usa il telefono può mettere in pausa il controllo dall’app Android.</p>
+          </aside>
         </div>
       </section>
 
-      <section class="service-section" id="coming-soon" aria-labelledby="service-title">
+      <section class="service-section" id="service" aria-labelledby="service-title">
         <div class="wrap">
           <div class="service-intro">
             <p class="eyebrow">Servizio gratuito in hosting</p>
             <h2 id="service-title">Il tuo account.<br>I tuoi dispositivi.</h2>
-            <p>Al lancio potrai creare un account nell’app RemotePocket e associare i telefoni su cui vuoi dare una mano. Il servizio in hosting gestirà il server per te.</p>
+            <p>Associa i telefoni della tua famiglia al tuo account e gestiscili dal browser. Ci occupiamo noi del server.</p>
           </div>
           <div class="service-features">
-              <article class="feature-item"><span class="feature-number" aria-hidden="true">01</span><h3>Crea il tuo account</h3><p>Registrazione e accesso saranno disponibili nell’app web al lancio.</p></article>
+              <article class="feature-item"><span class="feature-number" aria-hidden="true">01</span><h3>Crea il tuo account</h3><p>Conferma l’indirizzo email entro 10 minuti per attivare il tuo account.</p></article>
               <article class="feature-item"><span class="feature-number" aria-hidden="true">02</span><h3>Associa il telefono</h3><p>Installa il software Android e usa un codice del tuo account.</p></article>
               <article class="feature-item"><span class="feature-number" aria-hidden="true">03</span><h3>Aiuta dal browser</h3><p>Approva ogni browser su Android, poi apri le sessioni con la password del dispositivo.</p></article>
           </div>
-          <p class="launch-note">Stiamo preparando il servizio pubblico gratuito. Potrai creare il tuo account appena sarà disponibile.</p>
+          <p class="launch-note"><a href="https://app.remotepocket.ercoliconsulting.eu/register">Crea un account gratuito</a></p>
         </div>
       </section>
 
       <section class="how-section" id="how-it-works" aria-labelledby="how-title">
         <div class="wrap">
           <div class="how-grid">
-            <div class="section-intro"><p class="eyebrow">Come iniziare</p><h2 id="how-title">Dal tuo account<br>alla prima sessione.</h2><p>Questi passaggi valgono per un’installazione sul tuo server e, al lancio, per il servizio pubblico. Usa l’app web sul computer e l’app Android sul telefono a cui vuoi dare assistenza.</p></div>
+            <div class="section-intro"><p class="eyebrow">Come iniziare</p><h2 id="how-title">Dal tuo account<br>alla prima sessione.</h2><p>Usa l’app web sul computer e l’app Android sul telefono a cui vuoi dare assistenza.</p></div>
             <ol class="steps">
-              <li><span class="step-number" aria-hidden="true">01</span><div><h3>Apri l’app web</h3><p>Crea il tuo account oppure accedi. Puoi aprire l’app direttamente da un link condiviso. Per recuperare la password, aggiungi e verifica il tuo indirizzo email.</p></div></li>
-              <li><span class="step-number" aria-hidden="true">02</span><div><h3>Prepara il telefono</h3><p>Installa l’app Android, associala con il codice dell’app web e scegli la password del dispositivo. Concedi i permessi richiesti. Nel browser salva l’impronta del telefono dopo averla verificata direttamente nell’app Android.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">01</span><div><h3>Apri l’app web</h3><p>Crea il tuo account e verifica l’email. Se hai già un account, accedi e genera un codice di associazione.</p></div></li>
+              <li><span class="step-number" aria-hidden="true">02</span><div><h3>Prepara il telefono</h3><p>Installa l’app Android. L’indirizzo del portale è già inserito. Usa il codice dell’app web, scegli una password per il dispositivo e concedi i permessi richiesti. Nel browser salva l’impronta del telefono dopo averla verificata nell’app Android.</p></div></li>
               <li><span class="step-number" aria-hidden="true">03</span><div><h3>Invia un messaggio</h3><p>Nell’app web scegli “Attiva tramite SMS o Telegram”. Copia il messaggio e invialo al telefono che vuoi aiutare, via SMS oppure Telegram. Il telefono si collega da solo: chi lo usa non deve toccare il messaggio.</p></div></li>
               <li><span class="step-number" aria-hidden="true">04</span><div><h3>Approva il browser e dai una mano</h3><p>Inserisci la password del dispositivo e apri una sessione. Per ogni nuovo browser, confronta la sua impronta sui due schermi e approvalo localmente su Android. Da quel browser autorizzato puoi vedere lo schermo, toccare, scorrere e scrivere.</p></div></li>
             </ol>
@@ -111,7 +143,7 @@
           <h2 id="why-title">Pensato per dare una mano</h2>
           <div class="why-grid">
             <article class="why-card"><h3>Aiuta la tua famiglia</h3><p>Configura il telefono insieme a chi lo usa, poi dai una mano da dove ti trovi.</p></article>
-            <article class="why-card"><h3>Un modo gratuito per iniziare</h3><p>Il servizio in hosting prevede l’accesso gratuito. Si applicano limiti di capacità e di sessioni.</p></article>
+            <article class="why-card"><h3>Un modo gratuito per iniziare</h3><p>L’accesso al servizio è gratuito. Si applicano limiti di capacità e di sessioni.</p></article>
             <article class="why-card"><h3>Mantieni il controllo</h3><p>Gestisci i dispositivi associati dal tuo account. Metti in pausa l’accesso dal telefono quando serve.</p></article>
           </div>
         </div>
@@ -134,7 +166,7 @@
           <div class="security-details">
             <article class="security-card"><h3>Schermo e comandi cifrati</h3><p>Immagini dello schermo e comandi viaggiano su un collegamento cifrato tra browser e Android.</p></article>
             <article class="security-card"><h3>Un browser che approvi tu</h3><p>Verifica nel browser l’impronta del telefono, poi confronta l’impronta del browser e approvalo su Android. Ogni nuovo browser richiede la propria approvazione.</p></article>
-            <article class="security-card"><h3>Cosa gestisce il server</h3><p>Il server avvia i collegamenti, autorizza le sessioni e conserva le informazioni di account, dispositivi e attività. Immagini e comandi restano cifrati tra browser e telefono. Potrai usare il servizio in hosting al lancio o un server tuo.</p></article>
+            <article class="security-card"><h3>Cosa gestisce il server</h3><p>Il server avvia i collegamenti, autorizza le sessioni e conserva le informazioni di account, dispositivi e attività. Immagini e comandi restano cifrati tra browser e telefono. Puoi usare il servizio in hosting o un server tuo.</p></article>
           </div>
         </div>
       </section>
@@ -152,7 +184,7 @@
       <section class="contact-section" id="contact" aria-labelledby="contact-title">
         <div class="wrap contact-grid">
           <div><p class="eyebrow">Contatti</p><h2 id="contact-title">Domande su<br>RemotePocket?</h2></div>
-          <div class="contact-details"><p>Scrivimi per il servizio in arrivo, l’installazione su un tuo server o un telefono a cui vuoi dare assistenza.</p><a class="email-link" href="mailto:remotepocket@ercoliconsulting.eu?subject=RemotePocket">remotepocket@ercoliconsulting.eu</a><p class="contact-note">Il collegamento apre la tua app di posta.</p></div>
+          <div class="contact-details"><p>Scrivimi per il servizio, l’installazione su un tuo server o un telefono a cui vuoi dare assistenza.</p><a class="email-link" href="mailto:remotepocket@ercoliconsulting.eu?subject=RemotePocket">remotepocket@ercoliconsulting.eu</a><p class="contact-note">Il collegamento apre la tua app di posta.</p></div>
         </div>
       </section>
     </main>

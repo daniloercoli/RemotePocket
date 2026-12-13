@@ -11,7 +11,7 @@
   let destination = pages.has(new URLSearchParams(location.search).get("next")) ? new URLSearchParams(location.search).get("next") : "/app";
   let toastTimer, pairing = null, confirmationResolve = null, loginLoading = false;
   let loginListEpoch = 0, loginListLoading = false, passwordBusy = false;
-  let recoveryCompleted = false, dashboardKey = "";
+  let recoveryCompleted = false, resendBusy = false, dashboardKey = "";
   const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
   const date = value => value ? new Intl.DateTimeFormat("it-IT", {dateStyle: "medium", timeStyle: "short"}).format(new Date(value)) : "Mai collegato";
   const statusLabel = value => ({online: "Online", offline: "Offline", in_session: "In sessione", revoked: "Revocato"})[value] || "Sconosciuto";
@@ -45,7 +45,7 @@
     $("appShell").classList.remove("menu-open"); $("menuButton").setAttribute("aria-expanded", "false");
     document.querySelectorAll("dialog[open]").forEach(dialog => dialog.close());
     document.querySelectorAll("[data-page]").forEach(page => { page.hidden = !protectedPage || page.dataset.page !== pages.get(path)[0]; });
-    for (const id of ["credentialsPage", "mfaLogin", "recoveryPanel", "codesPage"]) $(id).hidden = true;
+    for (const id of ["credentialsPage", "mfaLogin", "recoveryPanel", "pendingRegistration", "codesPage"]) $(id).hidden = true;
     if (protectedPage) {
       const [page, title] = pages.get(path);
       document.title = `${title} · RemotePocket`;
@@ -66,6 +66,11 @@
       $("authDescription").textContent = setup ? "Crea il primo account e prepara il tuo spazio di gestione." : creating ? "Crea un account per associare e gestire i tuoi dispositivi." : "Accedi per ritrovare i tuoi dispositivi, ovunque siano.";
       $("credentialsSubmitLabel").textContent = setup ? "Crea il primo account" : creating ? "Crea account" : "Accedi";
       $("newAccountFields").hidden = !creating; $("emailField").hidden = !creating;
+      const required = !!config?.email_verification_required;
+      $("email").required = creating && required;
+      $("emailOptional").hidden = required;
+      $("emailHint").textContent = required ? "Ti invieremo un link per confermare l’indirizzo prima del primo accesso." : "Verifica l’indirizzo per poter recuperare la password.";
+      $("pendingLink").hidden = creating || !required;
       $("passwordConfirm").required = creating; $("password").minLength = creating ? 8 : 1;
       $("password").autocomplete = creating ? "new-password" : "current-password";
       $("email").disabled = !creating; $("passwordConfirm").disabled = !creating;
@@ -73,6 +78,16 @@
       $("setupNotice").hidden = !config?.bootstrap_available || creating;
       $("setupNotice").innerHTML = 'Questa è una nuova installazione. <a href="/setup" data-route>Crea il primo account</a> per iniziare.';
       document.title = `${setup ? "Primo accesso" : creating ? "Crea account" : "Accedi"} · RemotePocket`;
+    } else if (path === "/verify-email" && config?.email_verification_required && !state.token &&
+               !(linkAction === "verify" && (linkToken || recoveryCompleted))) {
+      $("pendingRegistration").hidden = false;
+      const ttl = config.unverified_account_ttl_minutes ?? 30;
+      const duration = minutes => minutes === 1 ? "un minuto" : `${minutes} minuti`;
+      $("verificationInstructions").textContent = `Apri il link ricevuto via email e conferma l’indirizzo. Il link è monouso e vale al massimo ${duration(Math.min(ttl, 10))}.`;
+      $("registrationExpiry").textContent = `Se non confermi l’email, l’account verrà eliminato dopo ${duration(ttl)} dalla registrazione.` +
+        (ttl > 1 ? " Il reinvio non prolunga questo termine." : "");
+      $("resendRegistrationForm").hidden = ttl <= 1;
+      document.title = "Controlla la posta · RemotePocket";
     } else if (path === "/two-factor") {
       $("mfaLogin").hidden = false; document.title = "Verifica accesso · RemotePocket";
     } else if (path === "/recovery-codes") {
@@ -92,7 +107,7 @@
     const reset = path === "/reset-password", verify = path === "/verify-email";
     const hasToken = !!linkToken && linkAction === (reset ? "reset" : "verify");
     $("recoveryTitle").textContent = reset ? "Una nuova password." : verify ? "Conferma la tua email." : "Ritrova il tuo accesso.";
-    $("recoveryDescription").textContent = reset ? "Scegli una password sicura per tornare nel tuo spazio." : verify ? "Conferma questo indirizzo per ricevere le comunicazioni e recuperare il tuo account." : "Ti invieremo un link all’indirizzo email verificato del tuo account.";
+    $("recoveryDescription").textContent = reset ? "Scegli una password sicura per tornare nel tuo spazio." : verify ? (recoveryCompleted ? "" : "Conferma l’indirizzo solo se hai richiesto tu la registrazione o la modifica dell’email.") : "Ti invieremo un link all’indirizzo email verificato del tuo account.";
     $("recoveryEyebrow").textContent = verify ? "VERIFICA EMAIL" : "RECUPERO ACCOUNT";
     $("recoveryEmailField").hidden = reset || verify;
     $("recoveryEmail").disabled = reset || verify;
@@ -107,9 +122,19 @@
     }
     $("invalidLink").hidden = !(reset || verify) || hasToken || recoveryCompleted;
     $("newRecoveryLink").hidden = !reset || hasToken || recoveryCompleted;
+    $("newVerificationLink").hidden = !verify || !config?.email_verification_required || !!state.token || recoveryCompleted;
     $("requestReset").hidden = reset || verify;
     $("consumeReset").hidden = !reset || !hasToken; $("consumeVerify").hidden = !verify || !hasToken;
     $("emailUnavailable").hidden = reset || verify || config?.email_available !== false;
+  }
+  function showAndroidDownload(release) {
+    for (const link of document.querySelectorAll(".android-download, .apk-help")) {
+      link.hidden = !release;
+      if (!release || !link.matches(".android-download")) continue;
+      const size = (release.size_bytes / 1e6).toLocaleString("it-IT", {maximumFractionDigits: 1});
+      link.querySelector(".apk-details").textContent = `APK · v${release.version} · ${size} MB`;
+      link.querySelector("img").src = "/download/android.svg";
+    }
   }
   function applyAvailability() {
     const emailEnabled = !!config?.email_available;
@@ -117,7 +142,12 @@
     $("accountEmailUnavailable").hidden = !config || emailEnabled;
     $("totpUnavailable").hidden = !config || !!config.totp_available;
     $("setupMfa").disabled = !config?.totp_available;
-    $("credentialsSubmit").disabled = loginLoading || !config;
+    const unavailable = config?.email_verification_required && !emailEnabled;
+    const creating = ["/register", "/setup"].includes(location.pathname);
+    $("registrationUnavailable").hidden = !creating || !unavailable;
+    $("credentialsSubmit").disabled = loginLoading || !config || (creating && !!unavailable);
+    $("resendRegistration").disabled = resendBusy || !emailEnabled;
+    if (unavailable) $("registrationStatus").textContent = "Invio email non disponibile. Riprova più tardi.";
     if (location.pathname === "/forgot-password") $("emailUnavailable").hidden = !config || emailEnabled;
   }
   async function loadAccount() {
@@ -182,12 +212,19 @@
     $("sessionCount").textContent = state.sessions.size;
     $("sessionCount").hidden = !state.sessions.size;
     const connected = !!state.activeSessionId;
-    const verified = !!state.sessions.get(state.activeSessionId)?.e2ee?.ready;
+    const channel = state.sessions.get(state.activeSessionId)?.e2ee;
+    const verified = !!channel?.ready;
     $("screenEmpty").querySelector("h2").textContent = connected ? (verified ? "Canale end-to-end verificato." : "Verifica del collegamento.") : "Pronto quando lo sei tu.";
-    $("screenEmpty").querySelector("p").textContent = connected
+    const instructions = $("screenEmpty").querySelector("p");
+    instructions.textContent = connected
       ? (verified ? "In attesa dello schermo. Verifica che il dispositivo sia sbloccato e che l’accessibilità sia attiva."
-        : "Alla prima apertura confronta l’impronta di questo browser e approva la richiesta nell’app Android.")
+        : "Se Android chiede conferma, confronta l’impronta della console con quella qui sotto. Approva solo se coincidono.")
       : "Apri una sessione dalla pagina Dispositivi. Lo schermo Android apparirà qui.";
+    if (!verified && channel?.identity?.browserId) {
+      const fingerprint = document.createElement("code");
+      fingerprint.textContent = RemotePocketE2EE.formatFingerprint(channel.identity.browserId);
+      instructions.appendChild(fingerprint);
+    }
     $("screenEmpty").querySelector("a").hidden = connected;
   }
   async function loadLogins() {
@@ -271,6 +308,8 @@
     $("mfaSetupPanel").hidden = true; $("copyPairing").disabled = true; $("pairingExpiry").textContent = "";
     $("pairingCode").classList.remove("generated"); $("pairingButton").textContent = "Genera codice";
     $("password").type = "password";
+    $("registrationEmail").value = "";
+    $("registrationStatus").textContent = "";
     document.querySelectorAll("[data-reveal]").forEach(button => { button.textContent = "Mostra"; button.setAttribute("aria-pressed", "false"); button.setAttribute("aria-label", "Mostra password"); });
     $("profileName").textContent = "Il tuo account"; $("welcomeTitle").textContent = "Tutto sotto controllo.";
     renderDashboard();
@@ -298,16 +337,22 @@
     notify, signedOut, accountLoaded, devicesChanged, sessionsChanged, pairingCreated, appendActivity, confirmAction,
     pairingError: message => { $("pairingStatus").textContent = message; },
     authenticated: () => { if (config) config.bootstrap_available = false; recoveryCompleted = false; ready = true; navigate(destination, {replace: true}); loadAccount(); },
+    verificationPending: ({email}) => {
+      if (config) config.bootstrap_available = false;
+      recoveryCompleted = false;
+      $("registrationEmail").value = email;
+      navigate("/verify-email", {replace: true});
+    },
     challenge: () => { navigate("/two-factor"); $("loginCode").focus(); },
     sessionOpened: () => navigate("/app/sessions"),
     recoveryCodes: () => { navigate("/recovery-codes", {replace: true}); },
     codesDismissed: () => navigate("/login", {replace: true}),
     mfaSetup: () => { $("mfaSetupPanel").hidden = false; },
-    configured: value => { config = value; applyAvailability(); if (ready) renderRoute(); },
+    configured: value => { config = value; showAndroidDownload(config.android_download); applyAvailability(); if (ready) renderRoute(); },
     configFailed: () => { $("authStatus").textContent = "Configurazione non disponibile. Ricarica la pagina per riprovare."; },
     recoveryCompleted: ({action}) => {
       recoveryCompleted = true; $("recoveryStatus").className = "notice success";
-      if (action === "verify") $("recoveryStatus").textContent = "Email verificata. Puoi tornare al tuo account.";
+      if (action === "verify") $("recoveryStatus").textContent = state.token ? "Email verificata. Puoi tornare al tuo account." : "Email verificata. Ora puoi accedere con nome utente e password.";
       $("newPasswordConfirm").value = "";
       if (["/reset-password", "/verify-email"].includes(location.pathname)) renderRecovery(location.pathname);
     },
@@ -351,26 +396,51 @@
   for (const id of activityFilterIds) $(id).addEventListener("change", () => {
     if (state.token) $("activityRefreshStatus").textContent = "Filtri modificati. Premi Aggiorna attività per applicarli.";
   });
+  function signupWait(error) {
+    const seconds = error.retryAfter;
+    if (!Number.isFinite(seconds) || seconds <= 0) return "Troppe richieste. Riprova più tardi.";
+    const minutes = Math.ceil(seconds / 60);
+    const delay = seconds < 60 ? (seconds === 1 ? "un secondo" : `${seconds} secondi`) : (minutes === 1 ? "un minuto" : `${minutes} minuti`);
+    return `Troppe richieste. Riprova tra ${delay}.`;
+  }
   $("credentialsForm").onsubmit = async event => {
     event.preventDefault();
-    if (loginLoading || !config) return;
+    if ($("credentialsSubmit").disabled || loginLoading || !config) return;
     const path = location.pathname, creating = path !== "/login";
     if (creating && !matchPasswords("password", "passwordConfirm")) return;
     const credentials = {username: $("username").value.trim(), password: $("password").value, ...(creating && $("email").value ? {email: $("email").value.trim()} : {})};
     loginLoading = true; applyAvailability(); $("credentialsSubmit").setAttribute("aria-busy", "true"); $("authStatus").textContent = ""; $("authStatus").className = "notice error";
     try {
       if (path === "/register") {
-        clearCredentials();
-        const epoch = state.authEpoch;
-        await postJson("/api/auth/register", credentials, false);
-        if (epoch !== state.authEpoch) return;
-        if (await login("/api/auth/login", credentials)) notify("Account creato. Benvenuto in RemotePocket.");
+        if (await registerAccount(credentials)) notify("Account creato. Benvenuto in RemotePocket.");
       } else await login(path === "/setup" ? "/api/auth/bootstrap" : "/api/auth/login", credentials);
     } catch (error) {
-      $("authStatus").textContent = error.message === "Failed to fetch" ? "Connessione al server non disponibile. Controlla la rete e riprova." : error.message;
+      $("authStatus").textContent = creating && error.status === 429 ? signupWait(error) :
+        error.message === "Failed to fetch" ? "Connessione al server non disponibile. Controlla la rete e riprova." : error.message;
       $("username").value = credentials.username;
       if (credentials.email) $("email").value = credentials.email;
     } finally { loginLoading = false; $("credentialsSubmit").removeAttribute("aria-busy"); applyAvailability(); }
+  };
+  $("newVerificationLink").onclick = () => {
+    recoveryEpoch++;
+    linkToken = ""; linkAction = ""; recoveryCompleted = false;
+    $("recoveryStatus").textContent = "";
+    renderRoute(true);
+  };
+  $("resendRegistrationForm").onsubmit = async event => {
+    event.preventDefault();
+    if (resendBusy || $("resendRegistration").disabled || !$("resendRegistrationForm").reportValidity()) return;
+    const epoch = state.authEpoch, status = $("registrationStatus");
+    resendBusy = true; applyAvailability();
+    status.className = "notice info"; status.textContent = "Invio in corso…";
+    try {
+      const data = await postJson("/api/auth/registration-verification-request", {email: $("registrationEmail").value.trim()}, false);
+      if (epoch === state.authEpoch) status.textContent = data.message;
+    } catch (error) {
+      if (epoch !== state.authEpoch) return;
+      status.className = "notice error";
+      status.textContent = error.status === 429 ? signupWait(error) : "Invio non riuscito. Controlla l’indirizzo e riprova.";
+    } finally { resendBusy = false; applyAvailability(); }
   };
   bindForm("mfaForm", "verifyMfaButton");
   // Recovery uses one form, with a distinct operation for each dedicated route.
@@ -432,6 +502,7 @@
   // Tokens from email fragments stay in memory, are consumed only by an explicit action,
   // and never appear in URLs, storage, analytics or a request before confirmation.
   async function initialize() {
+    showAndroidDownload(config?.android_download);
     if (linkAction) history.replaceState({}, "", linkAction === "reset" ? "/reset-password" : "/verify-email");
     if (state.token) await loadAccount();
     ready = true; renderRoute();

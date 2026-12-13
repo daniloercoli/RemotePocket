@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/scroll"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:clipToPadding="true"
+    android:scrollbars="none">
+
+    <LinearLayout style="@style/Block"
+        android:layout_width="@dimen/content_width"
+        android:layout_gravity="center_horizontal"
+        android:paddingHorizontal="@dimen/gutter"
+        android:paddingTop="16dp"
+        android:paddingBottom="28dp"
+        android:defaultFocusHighlightEnabled="false"
+        android:focusableInTouchMode="true">
+
+        <LinearLayout style="@style/Block"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <ImageView
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/bg_mark"
+                android:src="@drawable/brand_mark"
+                android:importantForAccessibility="no" />
+            <LinearLayout style="@style/Block"
+                android:id="@+id/heading"
+                android:layout_marginStart="9dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <TextView style="@style/Body.Heading"
+                    android:id="@+id/brand"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:autoSizeTextType="uniform"
+                    android:autoSizeMinTextSize="14sp"
+                    android:autoSizeMaxTextSize="20sp"
+                    android:autoSizeStepGranularity="1sp"
+                    android:maxLines="1"
+                    android:textSize="20sp"
+                    android:textStyle="bold"
+                    android:fontFamily="sans-serif"
+                    android:letterSpacing="-0.035"
+                    android:text="@string/brand_name" />
+                <TextView
+                    android:id="@+id/badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="11dp"
+                    android:paddingVertical="7dp"
+                    android:background="@drawable/bg_badge"
+                    android:drawableStart="@drawable/status_dot"
+                    android:drawablePadding="6dp"
+                    android:gravity="center_vertical"
+                    android:fontFamily="sans-serif-medium"
+                    android:textSize="12sp"
+                    android:accessibilityLiveRegion="polite" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout style="@style/Block"
+            android:layout_marginTop="18dp"
+            android:paddingHorizontal="18dp"
+            android:paddingVertical="18dp"
+            android:background="@drawable/bg_hero">
+            <LinearLayout style="@style/Block"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <LinearLayout style="@style/Block"
+                    android:layout_width="0dp"
+                    android:layout_weight="1">
+                    <TextView style="@style/Body.Heading"
+                        android:id="@+id/title"
+                        android:textStyle="bold"
+                        android:fontFamily="sans-serif"
+                        android:letterSpacing="-0.025"
+                        android:textColor="@color/white"
+                        android:textSize="26sp" />
+                    <TextView style="@style/Body"
+                        android:id="@+id/description"
+                        android:textColor="#F0F6FF" />
+                </LinearLayout>
+                <ImageView
+                    android:id="@+id/illustration"
+                    android:layout_width="@dimen/art_width"
+                    android:layout_height="wrap_content"
+                    android:adjustViewBounds="true"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/illustration_devices" />
+            </LinearLayout>
+            <TextView style="@style/Body"
+                android:id="@+id/server"
+                android:textColor="@color/white"
+                android:visibility="gone" />
+            <Button style="@style/Action"
+                android:id="@+id/pause"
+                android:background="@drawable/bg_on_blue"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Block.Card"
+            android:id="@+id/accessibility"
+            android:orientation="horizontal"
+            android:padding="14dp"
+            android:background="@drawable/bg_link"
+            android:gravity="center_vertical"
+            android:focusable="true"
+            android:clickable="true">
+            <ImageView
+                android:id="@+id/accessibility_icon"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_symbol"
+                android:src="@drawable/ic_accessibility"
+                android:scaleType="center"
+                android:importantForAccessibility="no" />
+            <LinearLayout style="@style/Block"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="12dp">
+                <TextView style="@style/Body.Heading"
+                    android:textSize="16sp"
+                    android:text="@string/accessibility_settings" />
+                <TextView style="@style/Body"
+                    android:id="@+id/accessibility_status"
+                    android:layout_marginTop="2dp"
+                    android:textSize="13sp" />
+            </LinearLayout>
+            <ImageView
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:src="@drawable/ic_external"
+                android:importantForAccessibility="no" />
+        </LinearLayout>
+        <TextView style="@style/Body"
+            android:id="@+id/screen_warning"
+            android:text="@string/screenshot_unavailable"
+            android:visibility="gone" />
+
+        <include layout="@layout/pairing" />
+        <include layout="@layout/device" />
+
+        <Button style="@style/Action.Danger"
+            android:id="@+id/remove"
+            android:text="@string/remove_configuration"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

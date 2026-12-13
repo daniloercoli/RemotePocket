@@ -10,6 +10,42 @@ The Android app connects a device to the RemotePocket server. It uses an accessi
 
 The project includes the Gradle Wrapper, so a separate Gradle installation is not required.
 
+## Install from a portal
+
+On the Android phone, select **Scarica per Android** on the login page or in
+**Panoramica**. From a computer, scan the QR code with the phone. It contains
+only the public APK URL. Check the domain before opening the file and confirm
+installation on the phone. The download does not pair the device or grant access.
+
+The official build suggests `https://app.remotepocket.ercoliconsulting.eu`.
+You can edit it for another server. An existing pairing keeps its stored URL.
+The debug and release builds use the same application ID and different signing
+keys. Switching between them requires removing the previous build and pairing
+again.
+
+## Sign a portal release on Windows
+
+Use PowerShell 7.2+, JDK 17 or 21, `ANDROID_HOME` and Build Tools 35.0.0.
+Run from the repository root.
+
+```powershell
+# Only for the first release of a new distribution
+.\Android\scripts\Build-Release.ps1 -InitializeKey
+# Subsequent releases, after increasing versionCode and versionName
+.\Android\scripts\Build-Release.ps1
+```
+
+For a self-hosted build add `-ServerUrl https://portal.example.org`. Gradle
+also accepts `-PremotePocketServerUrl=https://portal.example.org`. Use a bare
+HTTPS origin. The script runs release unit tests, checks alignment, signs the
+APK, verifies its signature and stages the [two public files](../Server/README.md#android-download).
+
+Keep `%USERPROFILE%\.android\RemotePocket\release.p12` and the signing password
+in separate secure backups. The local `release.password.dpapi` is encrypted for
+the current Windows account. Copying that file alone to another computer does
+not recover the password. Keep the original key for [future Android updates](https://developer.android.com/studio/publish/app-signing).
+Never ship the key or its password to the server or commit them to Git.
+
 ## Run from Android Studio
 
 1. Open this `Android` folder as a project.
@@ -46,13 +82,15 @@ To install it on a connected device or running emulator:
 
 On Windows, use `.\gradlew.bat :app:installDebug`. Open **RemotePocket Agent** from the device's app list after installation.
 
+The application ID is `com.ercoliconsulting.mydesk`. Android installs this build alongside any earlier build with a different ID. Pair again, grant permissions to the new app and verify its new fingerprint. The old installation retains its own settings and permissions.
+
 ## Pair with the server
 
 1. Open the web console on your computer and log in. On a new server, create the first owner account first.
 2. Create a pairing code in the console. It has 8 characters, works once and expires after 10 minutes by default.
-3. In RemotePocket Agent, enter the server URL, a device name, the code and a device password of at least 8 characters.
-4. Tap the pairing button.
-5. Open accessibility settings from the app and enable **RemotePocket Remote Control**.
+3. Check that the server URL matches your console. Enter a device name, the code and a device password of at least 8 characters.
+4. Tap **Associa dispositivo**.
+5. Tap **Accessibilità** below the status panel and enable **RemotePocket – Controllo remoto** in Android settings. The shortcut is available before and after pairing. Check its status when you return to the app.
 6. Confirm **Connetti** when the app offers to connect, or configure SMS/Telegram activation below. Before the first session, complete the endpoint identity checks below; then enter the device password in the console and open a session.
 
 The device password is separate from the account password. The app does not save the pairing code or device password. It saves the server URL, device ID and name, and stores the device token and dedicated wake key encrypted with Android Keystore.
@@ -65,10 +103,12 @@ read the phone's full SHA-256 fingerprint and compare/copy it to the device pin
 in the browser console through a trusted channel. Do not take this fingerprint
 from an unverified message relayed by the server.
 
-When a browser key first opens a password-authorized session, open the Android
-app. Compare the full browser fingerprint in the approval dialog with the one
-shown by that browser, then approve locally only if they match. The request
-expires after 90 seconds; no screenshots or input are enabled while it waits.
+When a new browser requests a session, open the Android app to see **Verifica
+le impronte**. Compare every group under **Console** and **Questo dispositivo**
+with the corresponding browser and pinned phone fingerprints. Approve only
+if both match. The 90-second countdown continues across rotation and app
+switches. Rejecting, cancelling or letting the request expire denies the
+session. No screenshots or input are enabled while approval is pending.
 Previously approved browser keys can reconnect without repeating local approval.
 Changing browser/profile, clearing its storage or recovering an account does not
 recreate endpoint trust.
@@ -93,8 +133,9 @@ the default empty ICE list supports reachable host candidates only.
 With **Mantieni connessione al server** OFF, opening or returning to the app offers
 **Connettersi al server?** when the paired device is idle and accessibility is ready.
 Choose **Connetti** to make it available for interactive support, or **Non ora** to
-keep waiting locally. The dialog shows the saved server URL. If that address
-requires a VPN, connect the VPN separately before starting support.
+keep waiting locally. Check the URL under **Indirizzo del server** before
+connecting. If that address requires a VPN, connect the VPN separately before
+starting support.
 
 This option needs no SMS/Telegram permissions or wake key. It opens the existing
 authenticated WebSocket for up to 10 minutes, keeps it open during a session, then
@@ -110,6 +151,8 @@ SMS or Telegram activation arrives while the dialog is visible, the dialog close
 without opening a second connection or extending the existing window.
 
 ## SMS and Telegram activation
+
+After pairing, open **Connessione → Attivazione e batteria** for the optional permissions and the last activation channel.
 
 **Mantieni connessione al server** defaults to OFF, including after an upgrade without a saved preference. Until a local confirmation or wake command, the agent waits locally, with no server socket, heartbeat or polling. Enable it to keep the old continuous connection behavior.
 
@@ -154,6 +197,34 @@ Keep the device unlocked and the accessibility service enabled. The console can 
 Use the pause button in RemotePocket Agent to disconnect and stop remote control. The pause stays active after a restart; resume restores local waiting or the continuous connection, according to the saved preference. Removing the local configuration lets you pair again. To revoke access on the server, use the device's revoke button in the console.
 
 If the network connection drops, the app tries to reconnect. Open a new remote session once it is online again. Invalid or revoked credentials require a new pairing.
+
+## ICE diagnostics on Android
+
+On the paired phone, turn on **Diagnostica → Log di debug ICE** before opening
+a session. Close the session, then turn logging off. From an authorized computer
+with USB debugging enabled, copy the file with ADB.
+
+```sh
+adb pull /sdcard/Android/data/com.ercoliconsulting.mydesk/files/remotepocket-ice.log .
+```
+
+Logging starts off. Each recording replaces the previous file and stops after
+15 minutes, at 128 KiB or when the app process exits. The file stays on the
+phone until replaced or deleted with **Elimina log**. Controls are disabled
+during remote control. The app never uploads this file.
+
+Each `peer` number identifies one attempt within the recording. Compare the
+candidate counts in `answer` (sent for signing) and `close` (last local SDP).
+`selected` shows the candidate pair, which can change during negotiation.
+Times are milliseconds from recording start. The log omits addresses, raw
+SDP, identifiers, credentials, screen content and commands.
+
+Android can report ICE completion before STUN or TURN candidates arrive.
+With these services configured, the app rechecks the native SDP and waits
+for 250 ms of stable candidate types once the expected types appear. The
+extra wait is capped at 3 seconds from the first nonempty complete answer.
+Local-only setups skip this wait. Empty answers are never signed and
+relay-only mode never falls back to direct candidates.
 
 ## Troubleshooting
 

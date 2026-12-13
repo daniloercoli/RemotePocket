@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -53,6 +55,8 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
     environment: Literal["dev", "staging", "prod"] = "dev"
+    registration_mode: Literal["public", "local"] | None = None
+    unverified_account_ttl_minutes: int = Field(default=30, ge=1, le=525600)
     debug: bool = False
     secret_key: str = Field(default="", repr=False)
     access_token_ttl_minutes: int = Field(default=60, ge=1, le=1440)
@@ -94,6 +98,7 @@ class Settings(BaseSettings):
     rate_limit_login_window_seconds: int = Field(default=60, ge=1, le=300)
     rate_limit_register: int = Field(default=3, ge=1, le=10)
     rate_limit_register_window_seconds: int = Field(default=3600, ge=1, le=7200)
+    rate_limit_register_global: int = Field(default=30, ge=1)
     content_security_policy: str = (
         "default-src 'self'; script-src 'self'; style-src 'self'; "
         "img-src 'self' blob:; font-src 'self'; connect-src 'self'; "
@@ -102,7 +107,10 @@ class Settings(BaseSettings):
     strict_transport_security_max_age: int = Field(default=31536000, ge=0)
 
     public_base_url: str = "http://localhost:8000"
+    android_download_dir: Path = Path("downloads/android")
     encryption_key: str = Field(default="", repr=False)
+    email_transport: Literal["smtp", "sendmail"] = "smtp"
+    sendmail_path: Path = Path("/usr/sbin/sendmail")
     smtp_host: str = ""
     smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_username: str = ""
@@ -165,6 +173,10 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self):
+        if self.registration_mode is None:
+            self.registration_mode = "local" if self.is_dev else "public"
+        if not self.is_dev and self.registration_mode != "public":
+            raise ValueError("Local registration is restricted to development")
         if bool(self.webrtc_turn_urls) != bool(self.webrtc_turn_secret):
             raise ValueError(
                 "TURN URLs and a shared secret must be configured together"
@@ -233,19 +245,24 @@ class Settings(BaseSettings):
 
             try:
                 Fernet(self.encryption_key.encode())
-            except Exception:
+            except (TypeError, ValueError):
                 raise ValueError("ENCRYPTION_KEY must be a Fernet key") from None
             if self.encryption_key == self.secret_key:
                 raise ValueError("Encryption and JWT keys must be distinct")
         if not self.is_dev and (
             not self.encryption_key
             or public.scheme != "https"
-            or self.smtp_tls == "none"
+            or (self.email_transport == "smtp" and self.smtp_tls == "none")
         ):
             raise ValueError(
                 "Staging/production require ENCRYPTION_KEY, HTTPS public URL and SMTP TLS"
             )
-        if self.smtp_tls == "none" and self.smtp_host not in {
+        if self.email_transport == "sendmail":
+            if not self.sendmail_path.is_absolute():
+                raise ValueError("SENDMAIL_PATH must be an absolute path")
+            if self.smtp_from.strip():
+                TypeAdapter(EmailStr).validate_python(self.smtp_from)
+        elif self.smtp_tls == "none" and self.smtp_host not in {
             "",
             "localhost",
             "127.0.0.1",
@@ -317,7 +334,17 @@ class Settings(BaseSettings):
 
     @property
     def email_available(self) -> bool:
-        return bool(self.encryption_key and self.smtp_host and self.smtp_from)
+        if not self.encryption_key or not self.smtp_from.strip():
+            return False
+        if self.email_transport == "sendmail":
+            return self.sendmail_path.is_file() and os.access(
+                self.sendmail_path, os.X_OK
+            )
+        return bool(self.smtp_host.strip())
+
+    @property
+    def require_verified_email(self) -> bool:
+        return self.registration_mode == "public"
 
     @property
     def security_alert_recipients_list(self) -> list[str]:
@@ -344,8 +371,6 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    from pathlib import Path
-
     return Settings(
         _secrets_dir="/run/secrets" if Path("/run/secrets").is_dir() else None
     )

@@ -28,6 +28,7 @@ from app.models import (
     LoginProtectionState,
     User,
 )
+from app.registration import cleanup_expired_registrations
 from app.security import generate_id
 from app.timeutils import iso_utc, naive_utc, utc_now
 
@@ -369,6 +370,10 @@ class LoginProtectionWorker:
             self._distributed(db, state, now)
             self._notifications(db, state, now)
             self._cleanup(db, now)
+        # Release the maintenance and outbox locks before taking user locks.
+        if self.settings.require_verified_email:
+            with self.factory.begin() as db:
+                cleanup_expired_registrations(db, self.settings, utc_now())
 
     def _distributed(self, db, state, now):
         if (

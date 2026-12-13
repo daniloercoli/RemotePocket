@@ -14,6 +14,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import update
 from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
 
+from app.android_download import load_download
 from app.config import Settings, get_settings
 from app.database import create_db_engine, create_session_factory, init_db
 from app.dependencies import require_monitoring_access
@@ -134,6 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/api/openapi.json" if settings.debug else None,
     )
     app.state.settings = settings
+    app.state.android_download = load_download(settings)
     app.state.db_engine = engine
     app.state.SessionLocal = create_session_factory(engine)
     app.state.email_outbox = EmailOutbox(app.state.SessionLocal, settings, metrics)

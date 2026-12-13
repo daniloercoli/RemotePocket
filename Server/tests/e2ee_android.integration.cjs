@@ -76,10 +76,10 @@ async function post(url, body, token) {
     await page.waitForFunction(() => typeof RemotePocketE2EE !== "undefined" && state.ws?.readyState === 1);
     const publicKey = await page.evaluate(async id => (await RemotePocketE2EE.identity(id)).publicKeySpki, ownerId);
     const adbArgs = ["-s", serial, "shell", "am", "instrument", "-w", "-r", "-e", "class",
-      "com.aetnagroup.mydesk.network.E2eeInstrumentationTest#testBrowserInteropHarness",
+      "com.ercoliconsulting.mydesk.network.E2eeInstrumentationTest#testBrowserInteropHarness",
       "-e", "deviceId", deviceId, "-e", "deviceToken", deviceToken,
       "-e", "backendUrl", `http://10.0.2.2:${port}`, "-e", "browserPublicKey", publicKey,
-      "-e", "holdSeconds", "60", "com.aetnagroup.mydesk.test/android.test.InstrumentationTestRunner"];
+      "-e", "holdSeconds", "60", "com.ercoliconsulting.mydesk.test/android.test.InstrumentationTestRunner"];
     instrumentation = spawn(adb, adbArgs, {windowsHide: true});
     const instrumentationLog = fs.createWriteStream(path.join(lab, "instrumentation.log"));
     const collect = data => {instrumentOutput += data.toString(); instrumentationLog.write(data);};
@@ -88,7 +88,7 @@ async function post(url, body, token) {
     const deviceFingerprint = await until(() => instrumentOutput.match(/E2EE_HARNESS_READY ([a-f0-9]{64})/)?.[1], 45000);
     // APK reinstall/instrumentation can reset this setting. Enable the service
     // after the test has installed its disposable configuration, not beforehand.
-    const component = "com.aetnagroup.mydesk/com.aetnagroup.mydesk.accessibility.MyDeskAccessibilityService";
+    const component = "com.ercoliconsulting.mydesk/com.ercoliconsulting.mydesk.accessibility.MyDeskAccessibilityService";
     execFileSync(adb, ["-s", serial, "shell", "settings", "put", "secure", "enabled_accessibility_services", component], {windowsHide: true});
     execFileSync(adb, ["-s", serial, "shell", "settings", "put", "secure", "accessibility_enabled", "1"], {windowsHide: true});
     await until(async () => {
@@ -158,7 +158,7 @@ async function post(url, body, token) {
     if (browser) await browser.close();
     if (instrumentation && instrumentation.exitCode === null) {
       // Only the project app in the disposable test emulator is stopped.
-      try {execFileSync(adb, ["-s", serial, "shell", "am", "force-stop", "com.aetnagroup.mydesk"], {windowsHide: true});} catch {}
+      try {execFileSync(adb, ["-s", serial, "shell", "am", "force-stop", "com.ercoliconsulting.mydesk"], {windowsHide: true});} catch {}
       instrumentation.kill();
     }
     pythonProcess.kill();

@@ -76,14 +76,14 @@ La qualifica include quattro livelli distinti:
 | Android | Keystore e canale nativo; integrazione del client con browser e backend |
 | Campo | Dispositivi fisici e reti reali, compreso TURN, con soglie concordate |
 
-I test di laboratorio e in emulazione non sostituiscono il pilota fisico. Il
-rapporto finale di questa implementazione indica le prove eseguite e quelle
-ancora aperte: vedere gli [esiti della verifica](e2ee-validation.it.md).
+Il primo pilota fisico su Pixel 5 ha superato le prove in Wi-Fi locale.
+Gli [esiti della verifica](e2ee-validation.it.md) descrivono il percorso
+di rete, le correzioni e le prove ancora aperte.
 Il sito presenta le funzionalità con un taglio marketing; risultati delle
 prove e attività di qualifica restano nei documenti per sviluppatori.
 La pubblicazione del sito non costituisce rilascio del servizio.
 
-Per il pilota verificare almeno associazione e rifiuto di browser non approvati,
+Su rete mobile verificare almeno associazione e rifiuto di browser non approvati,
 revoca durante controllo, pausa, perdita rete e riconnessione, recupero dopo
 cancellazione browser/reinstallazione, testi Unicode, gesti, immagini grandi e
 sessioni su Wi-Fi/rete mobile. Misurare latenza, memoria, batteria e stabilità

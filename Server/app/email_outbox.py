@@ -1,4 +1,4 @@
-"""Single-process durable email queue. SMTP never runs inside a DB transaction."""
+"""Single-process durable email queue. Delivery runs outside DB transactions."""
 
 import asyncio
 import json
@@ -6,14 +6,22 @@ import logging
 import secrets
 import smtplib
 import ssl
+import subprocess
 from datetime import timedelta
 from email.message import EmailMessage
+from email.utils import formatdate
 
 from fastapi import HTTPException
 from prometheus_client import Counter, Gauge
 from sqlalchemy import func, select, update
 
-from app.account_service import decrypt, encrypt
+from app.account_service import (
+    EMAIL_VERIFICATION_MINUTES,
+    EMAIL_VERIFICATION_TTL,
+    decrypt,
+    encrypt,
+    verification_is_current,
+)
 from app.auth_service import AuthService
 from app.models import (
     BootstrapLock,
@@ -22,6 +30,7 @@ from app.models import (
     PasswordResetToken,
     User,
 )
+from app.registration import registration_deadline, registration_expired
 from app.security import hash_secret
 from app.timeutils import naive_utc, utc_now
 
@@ -74,10 +83,10 @@ class EmailOutbox:
         self.stop_event = asyncio.Event()
         self.task = None
         self.attempts = Counter(
-            "mydesk_email_attempts_total", "SMTP attempts", registry=metrics.registry
+            "mydesk_email_attempts_total", "Email attempts", registry=metrics.registry
         )
         self.failures = Counter(
-            "mydesk_email_failures_total", "SMTP failures", registry=metrics.registry
+            "mydesk_email_failures_total", "Email failures", registry=metrics.registry
         )
         self.pending = Gauge(
             "mydesk_email_pending", "Pending email jobs", registry=metrics.registry
@@ -182,17 +191,27 @@ class EmailOutbox:
                         model.expires_at > utc_now(),
                     )
                 )
+                if model is EmailVerification and valid:
+                    owner = db.get(User, valid.user_id)
+                    now = utc_now()
+                    if (
+                        not owner
+                        or registration_expired(owner, self.settings, now)
+                        or not verification_is_current(valid, now)
+                    ):
+                        self.finish(job, "discarded")
+                        return True
                 if not valid:
                     self.finish(job, "discarded")
                     return True
             job.status = "sending"
-            # Count before SMTP, so a crash cannot reset the attempt budget.
+            # Count before delivery, so a crash cannot reset the attempt budget.
             job.attempts += 1
             job.next_attempt_at = utc_now() + timedelta(
                 seconds=60 if job.attempts == 1 else 300
             )
             job_id = job.id
-        # Committed token/message survive crash and retries; no transaction during SMTP.
+        # Committed token/message survive a crash and retries.
         success = False
         self.attempts.inc()
         try:
@@ -201,10 +220,13 @@ class EmailOutbox:
         except Exception as error:
             self.failures.inc()
             logger.warning(
-                "SMTP delivery failed", extra={"error_type": type(error).__name__}
+                "Email delivery failed", extra={"error_type": type(error).__name__}
             )
         with self.factory.begin() as db:
-            job = db.get(EmailJob, job_id)
+            job = db.get(EmailJob, job_id, with_for_update=True)
+            if not job or job.status != "sending":
+                # Cleanup may have discarded the job during delivery.
+                return True
             if success or job.attempts >= 3:
                 self.finish(job, "sent" if success else "failed")
             else:
@@ -220,8 +242,25 @@ class EmailOutbox:
         message["From"] = settings.smtp_from
         message["To"] = recipient
         message["Subject"] = "RemotePocket — sicurezza account"
-        message["Message-ID"] = f"<{job_id}@mydesk.local>"
-        message.set_content(body)
+        message["Date"] = formatdate(usegmt=True)
+        domain = message["From"].addresses[0].domain
+        message["Message-ID"] = f"<{job_id}@{domain}>"
+        message.set_content(body, cte="quoted-printable")
+        if settings.email_transport == "sendmail":
+            # -t derives recipients from headers. Never pass user data as arguments.
+            if len(message["To"].addresses) != 1 or message["To"].defects:
+                raise ValueError("Expected one email recipient")
+            subprocess.run(
+                [str(settings.sendmail_path), "-t", "-i"],
+                input=message.as_bytes(),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+                timeout=10,
+                check=True,
+                shell=False,
+            )
+            return
         context = ssl.create_default_context()
         connection = (
             smtplib.SMTP_SSL(
@@ -242,16 +281,24 @@ def queue_verification(db, settings, user):
     email = user.pending_email
     if not email:
         raise ValueError("Nessun indirizzo in attesa")
-    previous_expiry = db.scalar(
-        select(func.max(EmailVerification.expires_at)).where(
+    previous_issue = db.scalar(
+        select(func.max(EmailVerification.issued_at)).where(
             EmailVerification.user_id == user.id
         )
     )
+    now = utc_now()
+    deadline = registration_deadline(user, settings)
+    if deadline is not None and deadline <= now:
+        return
+    expires_at = now + EMAIL_VERIFICATION_TTL
+    confirmation = f"Apri il link e conferma nella console entro {EMAIL_VERIFICATION_MINUTES} minuti."
+    if deadline is not None and deadline < expires_at:
+        expires_at = deadline
+        confirmation = f"Apri il link e conferma nella console prima del {deadline:%d/%m/%Y alle %H:%M:%S} UTC."
     if (
         settings.rate_limit_enabled
-        and previous_expiry
-        and naive_utc(previous_expiry) - timedelta(hours=24) + timedelta(seconds=60)
-        > utc_now()
+        and previous_issue
+        and naive_utc(previous_issue) + timedelta(seconds=60) > now
     ):
         raise HTTPException(
             429,
@@ -261,7 +308,7 @@ def queue_verification(db, settings, user):
     db.execute(
         update(EmailVerification)
         .where(EmailVerification.user_id == user.id)
-        .values(used_at=utc_now())
+        .values(used_at=now)
     )
     token = secrets.token_urlsafe(32)
     digest = hash_secret(token)
@@ -271,7 +318,8 @@ def queue_verification(db, settings, user):
             user_id=user.id,
             email=email,
             token_hash=digest,
-            expires_at=utc_now() + timedelta(hours=24),
+            issued_at=now,
+            expires_at=expires_at,
         )
     )
     job = enqueue(
@@ -280,7 +328,14 @@ def queue_verification(db, settings, user):
         "verification",
         {
             "email": email,
-            "body": f"Conferma l'indirizzo (24 ore): {settings.public_base_url.rstrip('/')}/#verify={token}",
+            "body": (
+                f"Conferma il tuo indirizzo email per l'account RemotePocket {user.username}.\n"
+                "Se non hai richiesto la registrazione o il cambio di indirizzo, "
+                "ignora questo messaggio.\n\n"
+                f"{confirmation} "
+                "Il link funziona una sola volta.\n"
+                f"{settings.public_base_url.rstrip('/')}/#verify={token}"
+            ),
         },
     )
     job.token_hash = digest

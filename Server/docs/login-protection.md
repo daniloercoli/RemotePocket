@@ -33,7 +33,9 @@ Factor failures do not feed IP password-spray or distributed-password detection.
 These blocks affect new logins. They do not revoke existing browser or remote
 sessions, disconnect devices, or ban the IP at the host firewall. An attacker can
 still deliberately cause a temporary account lock. Recovery retains its separate
-IP/recipient limits. MFA remains optional; registration policy is unchanged.
+IP/recipient limits. MFA remains optional. In [public mode](../README.md#public-registration),
+a valid password for an unverified account returns `403 email_verification_required`
+before the server creates an MFA challenge or session.
 
 Client IPs come from the trusted proxy chain described in the edge guide. IPv6
 addresses are canonicalized and IPv4-mapped IPv6 addresses share the IPv4 budget.

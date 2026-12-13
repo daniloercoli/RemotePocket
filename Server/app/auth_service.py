@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.audit import write_audit
+from app.authentication import email_allows_access
 from app.config import Settings
 from app.login_protection import LoginProtection, default_verification_gate
 from app.models import (
@@ -19,6 +20,7 @@ from app.models import (
     User,
 )
 from app.password_policy import validate_password
+from app.registration import registration_expired
 from app.security import (
     create_access_token,
     create_refresh_token,
@@ -32,6 +34,10 @@ from app.timeutils import utc_now
 
 class AuthenticationError(ValueError):
     """Expected denial whose audit and lockout changes must be committed."""
+
+
+class EmailVerificationRequired(AuthenticationError):
+    """Only raised after the account password has been validated."""
 
 
 class AuthService:
@@ -49,6 +55,8 @@ class AuthService:
 
     def register(self, username: str, password: str, email: str | None = None) -> User:
         """Register a new user."""
+        if self.settings.require_verified_email and not email:
+            raise ValueError("Inserisci un indirizzo email per verificare l’account.")
         if email:
             from app.account_service import normalize_email
 
@@ -75,12 +83,16 @@ class AuthService:
             email=email,
             pending_email=email,
             password_hash=hash_password(password),
+            registration_pending=self.settings.require_verified_email,
+            created_at=utc_now(),
             is_active=True,
         )
         self.db.add(user)
         self.db.flush()  # Persist the user before related rows
         self._remember_password(user)
-        if email and self.settings.email_available:
+        if email and (
+            self.settings.email_available or self.settings.require_verified_email
+        ):
             from app.email_outbox import queue_verification
 
             queue_verification(self.db, self.settings, user)
@@ -157,7 +169,7 @@ class AuthService:
             raise AuthenticationError("Invalid credentials")
 
         # Check if user is active
-        if not user.is_active:
+        if not user.is_active or registration_expired(user, self.settings, utc_now()):
             self._record_login_attempt(
                 user,
                 username,
@@ -178,6 +190,18 @@ class AuthService:
         # Password verification resets only the username budget, including when
         # MFA is still required. IP and distributed failure evidence stays intact.
         self.login_protection.record_verified(username, ip_address, user)
+        if not email_allows_access(user, self.settings):
+            write_audit(
+                self.db,
+                "login_blocked",
+                owner_id=user.id,
+                payload={"reason": "email_not_verified"},
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            raise EmailVerificationRequired(
+                "Conferma l’indirizzo email prima di accedere."
+            )
         if user.totp_secret:
             write_audit(self.db, "mfa_challenge_created", owner_id=user.id)
             challenge = secrets.token_urlsafe(32)
@@ -197,6 +221,8 @@ class AuthService:
         return self.complete_login(user, request_info)
 
     def complete_login(self, user, request_info):
+        if not email_allows_access(user, self.settings):
+            raise AuthenticationError("Invalid credentials")
         ip_address = request_info.get("ip_address")
         user_agent = request_info.get("user_agent")
         username = user.username
@@ -260,6 +286,7 @@ class AuthService:
         if (
             user is None
             or not user.is_active
+            or not email_allows_access(user, self.settings)
             or login_session is None
             or login_session.user_id != user.id
         ):

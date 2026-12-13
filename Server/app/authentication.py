@@ -6,6 +6,12 @@ from app.security import verify_access_token
 from app.session_management import SessionManager
 
 
+def email_allows_access(user: User, settings: Settings) -> bool:
+    return (
+        not settings.require_verified_email and not user.registration_pending
+    ) or bool(user.email_verified and user.email)
+
+
 def authenticate_user(db: Session, token: str, settings: Settings) -> User | None:
     """Require a live persistent session for both HTTP and WebSocket access."""
     payload = verify_access_token(token, settings)
@@ -19,4 +25,6 @@ def authenticate_user(db: Session, token: str, settings: Settings) -> User | Non
     if session is None or session.user_id != payload["sub"]:
         return None
     user = db.get(User, session.user_id, populate_existing=True)
-    return user if user is not None and user.is_active else None
+    if user is None or not user.is_active or not email_allows_access(user, settings):
+        return None
+    return user

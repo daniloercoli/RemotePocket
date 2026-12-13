@@ -9,12 +9,18 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.auth_service import AuthenticationError, AuthService
+from app.auth_service import AuthenticationError, AuthService, EmailVerificationRequired
 from app.dependencies import get_current_user, get_db
 from app.models import BootstrapLock, User
-from app.rate_limiting import rate_limit, recipient_limit
+from app.rate_limiting import enforce_limit, rate_limit, recipient_limit
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+registration_limit = rate_limit(
+    "register",
+    "rate_limit_register",
+    "rate_limit_register_window_seconds",
+    group_ipv6=True,
+)
 Username = Annotated[
     str, StringConstraints(strip_whitespace=True, pattern=r"^[a-zA-Z0-9_]{3,30}$")
 ]
@@ -45,7 +51,47 @@ def request_info(request):
     }
 
 
-@router.post("/bootstrap", dependencies=[rate_limit("bootstrap", 3, 3600)])
+def public_signup_limit(request: Request, *, check_only: bool):
+    settings = request.app.state.settings
+    if settings.require_verified_email:
+        enforce_limit(
+            request.app,
+            "register-global",
+            "all",
+            settings.rate_limit_register_global,
+            600,
+            request=request,
+            check_only=check_only,
+        )
+
+
+def register_account(payload, request, service):
+    settings = service.settings
+    if settings.require_verified_email and not settings.email_available:
+        raise HTTPException(503, "Registrazione sospesa. Invio email non configurato.")
+    # Both routes hold the bootstrap lock. Reject a full window before password
+    # hashing, but only spend the global allowance on a valid new account.
+    public_signup_limit(request, check_only=True)
+    user = service.register(payload.username, payload.password, payload.email)
+    if user.pending_email and settings.email_available:
+        recipient_limit(
+            request, user.pending_email, "verification", user.id, expose_headers=False
+        )
+    public_signup_limit(request, check_only=False)
+    return user
+
+
+def pending_registration():
+    return JSONResponse(
+        status_code=202,
+        content={
+            "verification_required": True,
+            "message": "Controlla la posta e conferma l’indirizzo prima di accedere.",
+        },
+    )
+
+
+@router.post("/bootstrap", dependencies=[registration_limit])
 def bootstrap_owner(
     payload: RegisterRequest, request: Request, db: Annotated[Session, Depends(get_db)]
 ):
@@ -60,9 +106,10 @@ def bootstrap_owner(
         request.app.state.login_verification_gate,
     )
     try:
-        user = service.register(payload.username, payload.password, payload.email)
-        if user.pending_email and service.settings.email_available:
-            recipient_limit(request, user.pending_email, "verification", user.id)
+        user = register_account(payload, request, service)
+        if service.settings.require_verified_email:
+            db.commit()
+            return pending_registration()
         result = service.login(user.username, payload.password, request_info(request))
         result["user"] = {"id": user.id, "username": user.username}
         db.commit()
@@ -71,26 +118,18 @@ def bootstrap_owner(
         raise HTTPException(400, str(error)) from error
 
 
-@router.post(
-    "/register",
-    dependencies=[
-        rate_limit(
-            "register", "rate_limit_register", "rate_limit_register_window_seconds"
-        )
-    ],
-)
+@router.post("/register", dependencies=[registration_limit])
 def register_user(
     payload: RegisterRequest, request: Request, db: Annotated[Session, Depends(get_db)]
 ):
     try:
         # Use the same lock as bootstrap so registration cannot race first-owner setup.
         db.execute(update(BootstrapLock).where(BootstrapLock.id == 1).values(id=1))
-        user = AuthService(db, request.app.state.settings).register(
-            payload.username, payload.password, payload.email
-        )
-        if user.pending_email and request.app.state.settings.email_available:
-            recipient_limit(request, user.pending_email, "verification", user.id)
+        service = AuthService(db, request.app.state.settings)
+        user = register_account(payload, request, service)
         db.commit()
+        if service.settings.require_verified_email:
+            return pending_registration()
         return {
             "message": "User registered successfully",
             "user": {"id": user.id, "username": user.username, "email": user.email},
@@ -123,6 +162,12 @@ def login_owner(
             JSONResponse(result, status_code=202)
             if result.get("mfa_required")
             else result
+        )
+    except EmailVerificationRequired as error:
+        db.commit()
+        return JSONResponse(
+            status_code=403,
+            content={"code": "email_verification_required", "detail": str(error)},
         )
     except AuthenticationError as error:
         db.commit()

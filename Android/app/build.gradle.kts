@@ -1,18 +1,30 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
+val defaultServer = URI(providers.gradleProperty("remotePocketServerUrl")
+    .getOrElse("https://app.remotepocket.ercoliconsulting.eu"))
+require(defaultServer.scheme == "https" && defaultServer.host != null &&
+    defaultServer.userInfo == null && defaultServer.path in listOf("", "/") &&
+    defaultServer.query == null && defaultServer.fragment == null &&
+    (defaultServer.port == -1 || defaultServer.port in 1..65535)) {
+    "remotePocketServerUrl must be an HTTPS origin"
+}
+
 android {
-    namespace = "com.aetnagroup.mydesk"
+    namespace = "com.ercoliconsulting.mydesk"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.aetnagroup.mydesk"
+        applicationId = "com.ercoliconsulting.mydesk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.3.2"
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"${defaultServer.toASCIIString().removeSuffix("/")}\"")
 
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }

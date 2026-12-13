@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Block"
+    android:overScrollMode="ifContentScrolls">
+    <LinearLayout style="@style/Block.Dialog">
+        <LinearLayout style="@style/Block"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <ImageView
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_symbol"
+                android:scaleType="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_shield" />
+            <TextView style="@style/Body.Heading.Dialog"
+                android:text="@string/e2ee_approve_title" />
+        </LinearLayout>
+
+        <TextView style="@style/Body"
+            android:layout_marginTop="12dp"
+            android:text="@string/e2ee_approve_message" />
+        <TextView style="@style/Body.Label"
+            android:labelFor="@+id/browser_fingerprint"
+            android:drawableStart="@drawable/ic_monitor"
+            android:drawablePadding="8dp"
+            android:gravity="center_vertical"
+            android:text="@string/e2ee_browser_label" />
+        <TextView style="@style/Body.Fingerprint.Dialog"
+            android:id="@id/browser_fingerprint"
+            android:textDirection="ltr" />
+
+        <TextView style="@style/Body.Label"
+            android:labelFor="@+id/device_fingerprint"
+            android:drawableStart="@drawable/ic_phone"
+            android:drawableTint="@color/primary"
+            android:drawablePadding="8dp"
+            android:gravity="center_vertical"
+            android:text="@string/e2ee_phone_label" />
+        <TextView style="@style/Body.Fingerprint.Dialog"
+            android:id="@id/device_fingerprint"
+            android:textDirection="ltr" />
+        <TextView style="@style/Body"
+            android:id="@+id/time_remaining"
+            android:layout_width="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="14dp"
+            android:drawableStart="@drawable/ic_timer"
+            android:drawablePadding="6dp"
+            android:gravity="center_vertical"
+            android:textColor="@color/primary"
+            android:fontFamily="sans-serif-medium" />
+        <Button style="@style/Action.Primary"
+            android:id="@+id/confirm"
+            android:layout_marginTop="12dp"
+            android:text="@string/e2ee_approve" />
+        <Button style="@style/Action"
+            android:id="@+id/decline"
+            android:layout_marginTop="10dp"
+            android:textColor="@color/danger"
+            android:backgroundTint="@color/danger_tint"
+            android:text="@string/e2ee_reject" />
+    </LinearLayout>
+</ScrollView>

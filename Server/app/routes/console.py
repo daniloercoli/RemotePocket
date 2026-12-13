@@ -2,10 +2,39 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, Response
+
+from app.android_download import DOWNLOAD_PATH, current_download
+from app.rate_limiting import rate_limit
 
 router = APIRouter(tags=["console"])
+
+
+@router.api_route(
+    DOWNLOAD_PATH,
+    methods=["GET", "HEAD"],
+    dependencies=[rate_limit("android-download", 20, 600, group_ipv6=True)],
+    include_in_schema=False,
+)
+def android_apk(request: Request):
+    download = current_download(request)
+    if not download:
+        raise HTTPException(404)
+    return FileResponse(
+        download.path,
+        media_type="application/vnd.android.package-archive",
+        filename=f"RemotePocket-{download.release.version}.apk",
+        headers={"X-Checksum-SHA256": download.release.sha256},
+    )
+
+
+@router.get("/download/android.svg", include_in_schema=False)
+def android_qr(request: Request):
+    download = current_download(request)
+    if not download:
+        raise HTTPException(404)
+    return Response(content=download.qr, media_type="image/svg+xml")
 
 
 @router.get("/", include_in_schema=False)

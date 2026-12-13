@@ -19,8 +19,9 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 # These values come from code, never from paths, credentials or client input.
 RATE_LIMIT_SCOPES = frozenset(
     {
-        "bootstrap",
         "register",
+        "register-global",
+        "registration-resend",
         "login",
         "refresh",
         "logout",

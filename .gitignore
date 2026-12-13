@@ -52,6 +52,7 @@ Thumbs.db
 Server/security-reports/
 Server/dist/
 Server/build/
+Server/downloads/android/
 
 # Private documentation and working notes
 /private/

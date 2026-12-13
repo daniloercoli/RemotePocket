@@ -43,7 +43,7 @@ python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 The key is required even in development. Empty or short keys and the old development placeholder prevent startup. Keep the generated key across restarts; replace the old placeholder if upgrading an existing installation.
 
-Open [the console](http://localhost:8000/) on the computer running the server. Enter a username and a strong password, then use the button to create the first owner account. Email is optional. On later visits, log in with the same account.
+Open [the console](http://localhost:8000/) on the computer running the server. Create the first account with a username and a strong password. Email is optional in local development. On a [public server](Server/README.md#public-registration), everyone must confirm their email address before signing in, including the first user.
 
 Usernames must be 3–30 letters, numbers or underscores. Account passwords need at least 8 characters, uppercase and lowercase letters, a number and a symbol. Common, weak or breached passwords are rejected. The server needs internet access for the password breach check.
 
@@ -52,6 +52,11 @@ This setup uses a local SQLite database. Docker, PostgreSQL and Redis are not ne
 For Windows commands, configuration and HTTPS deployment, see the [server guide](Server/README.md).
 
 ## Run the mobile app
+
+If your portal offers **Scarica per Android**, open it on the phone or scan the
+QR code on the login page or dashboard. The signed APK includes the portal
+address. Check it before pairing. To build a development version, follow the
+steps below.
 
 1. Open the `Android` folder in Android Studio.
 2. Set the Gradle JDK to 17 and install Android SDK Platform 35 in the SDK Manager.
@@ -70,8 +75,8 @@ On Windows, use `.\gradlew.bat :app:installDebug`. Open **RemotePocket Agent** o
 ## Connect the device
 
 1. In the web console, create a pairing code.
-2. In the Android app, enter the server URL, a device name, the pairing code and a device password of at least 8 characters.
-3. Pair the device, then open accessibility settings from the app and enable **RemotePocket Remote Control**.
+2. In the Android app, check the server URL, then enter a device name, the pairing code and a device password of at least 8 characters.
+3. Pair the device, then tap **Accessibilità** in the app and enable **RemotePocket – Controllo remoto** in Android settings.
 4. Connection is **on demand by default**. Open the Android app and choose **Connetti** when prompted to make the device available for support. You can also configure SMS reception and/or Telegram notification access: in the console, use **Attiva tramite SMS o Telegram**, copy the signed command and send it to the device. Alternatively enable **Mantieni connessione al server** for continuous availability.
 5. In the console's end-to-end settings, save the full device fingerprint shown in the Android app. Compare it through the phone or a trusted channel.
 6. Wait for the device to appear online, enter its device password and choose **Apri sessione**. For a new browser, compare its fingerprint on both ends and approve it locally in Android. Screens and controls start after the encrypted channel is verified.

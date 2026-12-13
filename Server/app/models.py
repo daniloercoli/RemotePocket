@@ -37,6 +37,10 @@ class User(Base):
     )
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
     email_verified: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Only public signups opt in to expiry. Never infer it from a missing email.
+    registration_pending: Mapped[bool] = mapped_column(
+        default=False, server_default=false()
+    )
     password_history: Mapped[list[PasswordHistory]] = relationship(
         "PasswordHistory", back_populates="user"
     )
@@ -47,6 +51,13 @@ class User(Base):
         back_populates="user"
     )
     login_attempts: Mapped[list[LoginAttempt]] = relationship(back_populates="user")
+
+
+pending_signup_index = Index(
+    "ix_users_registration_pending_created_at",
+    User.registration_pending,
+    User.created_at,
+)
 
 
 class Device(Base):
@@ -289,6 +300,8 @@ class EmailVerification(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     email: Mapped[str] = mapped_column(String(255))
     token_hash: Mapped[str] = mapped_column(String(128), unique=True)
+    # Older 24-hour links have no issuance time and must be replaced.
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

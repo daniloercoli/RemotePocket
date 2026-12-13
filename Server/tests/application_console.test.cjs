@@ -128,7 +128,7 @@ function app(hash = '', options = {}) {
     setTimeout() { return 1; }, clearTimeout() {}, setInterval() {},
     WebSocket: class { static OPEN = 1; close() {} send() {} },
     fetch: async (url, request) => {
-      if (url === '/api/auth/config') return {ok: true, json: async () => ({bootstrap_available: false, email_available: true, totp_available: true})};
+      if (url === '/api/auth/config') return {ok: true, json: async () => ({bootstrap_available: false, email_available: true, totp_available: true, ...options.config})};
       requests.push({url, body: request.body && JSON.parse(request.body)});
       if (options.fetch) return options.fetch(url, request);
       return {ok: true, json: async () => ({message: 'Email accodata.', devices: []})};
@@ -150,6 +150,131 @@ function app(hash = '', options = {}) {
   };
   return {$, requests, location, click, input, navigate, run: code => vm.runInContext(code, context)};
 }
+
+const publicConfig = {email_verification_required: true, unverified_account_ttl_minutes: 30};
+const submit = (a, id) => a.$(id).onsubmit({preventDefault() {}});
+
+test('Android download is offered on login and dashboard only with a staged APK', async () => {
+  const missing = app('');
+  const enabled = app('', {config: {android_download: {version: '0.3.0', size_bytes: 42000000}}});
+  await tick();
+  for (const id of ['loginAndroid', 'dashboardAndroid']) {
+    assert.equal(missing.$(id).hidden, true);
+    const link = enabled.$(id);
+    assert.equal(link.hidden, false);
+    assert.equal(link.getAttribute('href'), '/download/RemotePocket.apk');
+    assert.equal(link.querySelector('img').src, '/download/android.svg');
+    assert.equal(link.querySelector('.apk-details').textContent, 'APK · v0.3.0 · 42 MB');
+  }
+});
+
+for (const path of ['/setup', '/register']) test(path + ' requires verification and never logs in automatically', async () => {
+  const a = app('', {
+    config: {...publicConfig, bootstrap_available: path === '/setup'},
+    fetch: async () => ({ok: true, status: 202, json: async () => ({verification_required: true, message: 'Controlla la posta.'})}),
+  });
+  await tick(); await a.navigate(path);
+  assert.equal(a.$('email').required, true);
+  assert.equal(a.$('emailOptional').hidden, true);
+  a.input('username', 'visitor');
+  a.input('password', 'Foresta!Blu9Orizzonte');
+  a.input('passwordConfirm', 'Foresta!Blu9Orizzonte');
+  a.input('email', 'visitor@example.com');
+  await submit(a, 'credentialsForm');
+  assert.deepEqual(a.requests.map(item => item.url), [path === '/setup' ? '/api/auth/bootstrap' : '/api/auth/register']);
+  assert.equal(a.location.pathname, '/verify-email');
+  assert.equal(a.$('pendingRegistration').hidden, false);
+  assert.match(a.$('verificationInstructions').textContent, /10 minuti/);
+  assert.match(a.$('registrationExpiry').textContent, /30 minuti dalla registrazione/);
+  assert.equal(a.$('registrationEmail').value, 'visitor@example.com');
+  assert.equal(a.$('password').value + a.$('passwordConfirm').value, '');
+  assert.equal(a.run('state.token || state.refreshToken'), '');
+  await submit(a, 'resendRegistrationForm');
+  assert.deepEqual(a.requests.at(-1), {url: '/api/auth/registration-verification-request', body: {email: 'visitor@example.com'}});
+  assert.equal(a.$('registrationStatus').textContent, 'Controlla la posta.');
+});
+
+test('the console respects a shorter signup lifetime than the email link', async () => {
+  const a = app('', {config: {...publicConfig, unverified_account_ttl_minutes: 1}});
+  await tick(); await a.navigate('/verify-email');
+  assert.match(a.$('verificationInstructions').textContent, /un minuto/);
+  assert.match(a.$('registrationExpiry').textContent, /un minuto dalla registrazione/);
+  assert.equal(a.$('resendRegistrationForm').hidden, true);
+});
+
+test('a rate limited signup displays the server delay without retrying', async () => {
+  const a = app('', {config: publicConfig, fetch: async () => ({
+    ok: false, status: 429, headers: {get: name => name === 'Retry-After' ? '601' : null},
+    json: async () => ({detail: 'Rate limit exceeded'}),
+  })});
+  await tick(); await a.navigate('/register');
+  a.input('username', 'visitor'); a.input('email', 'visitor@example.com');
+  a.input('password', 'Foresta!Blu9Orizzonte'); a.input('passwordConfirm', 'Foresta!Blu9Orizzonte');
+  await submit(a, 'credentialsForm');
+  assert.equal(a.location.pathname, '/register');
+  assert.equal(a.requests.length, 1);
+  assert.match(a.$('authStatus').textContent, /11 minuti/);
+  assert.equal(a.$('email').value, 'visitor@example.com');
+  assert.equal(a.$('password').value, '');
+});
+
+test('a pending login opens resend without revealing an address', async () => {
+  const a = app('', {config: publicConfig, fetch: async () => ({
+    ok: false, status: 403, json: async () => ({code: 'email_verification_required', detail: 'Verifica email'}),
+  })});
+  await tick(); await a.navigate('/login');
+  assert.equal(a.$('pendingLink').hidden, false);
+  a.input('username', 'visitor'); a.input('password', 'Foresta!Blu9Orizzonte');
+  await submit(a, 'credentialsForm');
+  assert.equal(a.location.pathname, '/verify-email');
+  assert.equal(a.$('registrationEmail').value, '');
+  assert.equal(a.$('pendingRegistration').hidden, false);
+});
+
+test('public registration requires email delivery but existing logins remain available', async () => {
+  const a = app('', {config: {...publicConfig, email_available: false}});
+  await tick(); await a.navigate('/register');
+  assert.equal(a.$('registrationUnavailable').hidden, false);
+  assert.equal(a.$('credentialsSubmit').disabled, true);
+  await a.navigate('/verify-email');
+  assert.equal(a.$('resendRegistration').disabled, true);
+  await a.navigate('/login');
+  assert.equal(a.$('email').required, false);
+  assert.equal(a.$('credentialsSubmit').disabled, false);
+});
+
+test('a verification fragment requires explicit confirmation or can be replaced', async () => {
+  const a = app('#verify=old-link', {config: publicConfig});
+  await tick();
+  assert.equal(a.location.hash, '');
+  assert.equal(a.$('consumeVerify').hidden, false);
+  assert.equal(a.$('pendingRegistration').hidden, true);
+  assert.equal(a.requests.length, 0);
+  await a.click('newVerificationLink');
+  assert.equal(a.run('linkToken'), '');
+  assert.equal(a.$('pendingRegistration').hidden, false);
+  assert.equal(a.requests.length, 0);
+});
+
+test('the waiting session shows the full browser fingerprint only until verification', async () => {
+  const a = app(); await tick();
+  a.run(fs.readFileSync(path.join(__dirname, '../app/static/e2ee.js'), 'utf8'));
+  await a.run(`
+    RemotePocketE2EE.Session.prototype.start = async function () {};
+    const pendingSession = {sessionId: 'session', deviceId: 'phone'};
+    state.sessions.set('session', pendingSession);
+    selectSession('session');
+    beginSessionE2ee(pendingSession, {}, {
+      e2eeIdentity: {browserId: 'abcd'.repeat(16)}, devicePin: '1234'.repeat(16)
+    });
+  `);
+  const waiting = a.$('screenEmpty');
+  assert.equal(waiting.querySelector('code').textContent, Array(16).fill('abcd').join(' '));
+  assert.equal(a.$('sendTextButton').disabled, true);
+  a.run('pendingSession.e2ee.ready = true; pendingSession.e2ee.onReady()');
+  assert.equal(waiting.querySelector('code'), null);
+  assert.equal(a.$('sendTextButton').disabled, false);
+});
 
 test('a hidden reset-password mismatch cannot block requesting another recovery email', async () => {
   const a = app('#reset=reset-link'); await tick();

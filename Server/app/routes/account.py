@@ -10,12 +10,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.account_service import AccountService, normalize_email
+from app.android_download import current_download
 from app.audit import write_audit
 from app.auth_service import AuthenticationError
 from app.dependencies import get_current_user, get_db
-from app.email_outbox import enqueue, notification, queue_verification
+from app.email_outbox import OutboxFull, enqueue, notification, queue_verification
 from app.models import LoginSession, MfaChallenge, User
 from app.rate_limiting import enforce_limit, rate_limit, recipient_limit
+from app.registration import registration_expired
 from app.security import hash_secret, verify_access_token
 from app.timeutils import iso_utc, utc_now
 
@@ -95,9 +97,17 @@ def execute(db, operation):
 @router.get("/config")
 def config(request: Request, db: DB):
     settings = request.app.state.settings
+    download = current_download(request)
     return {
+        "android_download": (
+            {**download.release.model_dump(), "size_bytes": download.stat.st_size}
+            if download
+            else None
+        ),
         "bootstrap_available": not bool(db.scalar(select(func.count(User.id)))),
         "email_available": settings.email_available,
+        "email_verification_required": settings.require_verified_email,
+        "unverified_account_ttl_minutes": settings.unverified_account_ttl_minutes,
         "totp_available": bool(settings.encryption_key),
     }
 
@@ -197,6 +207,50 @@ def change_email(payload: EmailChange, request: Request, db: DB, user: Owner):
         return {"message": "Conferma il nuovo indirizzo tramite email."}
 
     return execute(db, operation)
+
+
+@router.post(
+    "/registration-verification-request",
+    status_code=202,
+    dependencies=[rate_limit("registration-resend", 3, 3600, group_ipv6=True)],
+)
+def resend_registration(payload: EmailRequest, request: Request, db: DB):
+    settings = request.app.state.settings
+    if not settings.require_verified_email or not settings.email_available:
+        raise HTTPException(503, "Reinvio della verifica non disponibile.")
+    # A request for an unknown address must not consume its future signup quota.
+    user_id = db.scalar(
+        select(User.id).where(
+            User.email == payload.email,
+            User.pending_email == payload.email,
+            User.email_verified.is_(False),
+            User.is_active.is_(True),
+        )
+    )
+    if user_id:
+        user = account_service(request, db)._lock_user(user_id)
+        if (
+            user
+            and user.is_active
+            and not user.email_verified
+            and not registration_expired(user, settings, utc_now())
+            and user.email == user.pending_email == payload.email
+        ):
+            # Only expose IP limits. Address-specific limits or queue state
+            # would otherwise disclose whether a registration is pending.
+            try:
+                recipient_limit(
+                    request, payload.email, "verification", expose_headers=False
+                )
+                queue_verification(db, settings, user)
+                db.commit()
+            except HTTPException as error:
+                db.rollback()
+                if error.status_code != 429 and not isinstance(error, OutboxFull):
+                    raise
+    return {
+        "message": "Se l’indirizzo è in attesa di verifica, controlla la posta. Usa il link più recente."
+    }
 
 
 @router.post("/email-verification-request")

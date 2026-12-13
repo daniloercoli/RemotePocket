@@ -46,6 +46,20 @@ def create_db_engine(
         def enable_foreign_keys(connection, _):
             connection.execute("PRAGMA foreign_keys=ON")
 
+    elif engine.dialect.name == "postgresql":
+
+        @event.listens_for(engine, "connect")
+        def set_utc(connection, _):
+            # utc_now() returns naive UTC. Set the session after libpq applies
+            # PGTZ and outside a transaction so pool rollbacks preserve UTC.
+            previous = connection.autocommit
+            connection.autocommit = True
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SET SESSION TIME ZONE 'UTC'")
+            finally:
+                connection.autocommit = previous
+
     return engine
 
 
@@ -61,7 +75,7 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
 
 def init_db(engine: Engine) -> None:
     """Create the current schema on a fresh database; restarts preserve its data."""
-    from app import models  # noqa: F401 — register all tables before create_all
+    from app import models
 
     with engine.begin() as connection:
         inspector = inspect(connection)
@@ -70,6 +84,8 @@ def init_db(engine: Engine) -> None:
             # Inspect before any DDL: never partially upgrade a previous database.
             additions = {"connection_mode", "wake_key_encrypted"}
             missing_device_columns = set()
+            add_verification_time = False
+            add_registration_flag = False
             protection_tables = {
                 "login_protection_budgets",
                 "login_protection_attempts",
@@ -88,11 +104,33 @@ def init_db(engine: Engine) -> None:
                 if table.name == "devices":
                     missing_device_columns = missing & additions
                     missing -= additions
+                if table.name == "email_verifications" and "issued_at" in missing:
+                    add_verification_time = True
+                    missing.remove("issued_at")
+                if table.name == "users" and "registration_pending" in missing:
+                    add_registration_flag = True
+                    missing.remove("registration_pending")
                 if table.name not in existing or missing:
                     raise RuntimeError(
                         "Schema precedente o incompleto: la fase 3 richiede un database nuovo. Nessun dato modificato."
                     )
-            # Only this known additive upgrade is allowed. Validate every table first.
+            # Apply known additive upgrades only after validating every table.
+            if add_registration_flag:
+                connection.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN registration_pending BOOLEAN NOT NULL DEFAULT FALSE"
+                    )
+                )
+                models.pending_signup_index.create(connection, checkfirst=True)
+            if add_verification_time:
+                time_type = models.EmailVerification.issued_at.type.compile(
+                    dialect=engine.dialect
+                )
+                connection.execute(
+                    text(
+                        f"ALTER TABLE email_verifications ADD COLUMN issued_at {time_type}"
+                    )
+                )
             if "connection_mode" in missing_device_columns:
                 connection.execute(
                     text(

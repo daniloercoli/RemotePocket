@@ -11,6 +11,7 @@ from sqlalchemy import delete, select, update
 
 from app.audit import write_audit
 from app.auth_service import AuthenticationError, AuthService
+from app.authentication import email_allows_access
 from app.models import (
     EmailVerification,
     MfaChallenge,
@@ -21,8 +22,23 @@ from app.models import (
     User,
 )
 from app.password_policy import validate_password
+from app.registration import registration_expired
 from app.security import hash_password, hash_secret, verify_password
 from app.timeutils import naive_utc, utc_now
+
+EMAIL_VERIFICATION_MINUTES = 10
+EMAIL_VERIFICATION_TTL = timedelta(minutes=EMAIL_VERIFICATION_MINUTES)
+
+
+def verification_is_current(entry: EmailVerification, now) -> bool:
+    return (
+        entry.issued_at is not None
+        and entry.used_at is None
+        and naive_utc(entry.issued_at)
+        <= now
+        < naive_utc(entry.issued_at) + EMAIL_VERIFICATION_TTL
+        and now < naive_utc(entry.expires_at)
+    )
 
 
 def normalize_email(value):
@@ -233,6 +249,7 @@ class AccountService(AuthService):
             or challenge.attempts >= 5
             or naive_utc(challenge.expires_at) <= utc_now()
             or not user.is_active
+            or not email_allows_access(user, self.settings)
             or not user.totp_secret
             or self._check_lockout(user)
         ):
@@ -269,11 +286,15 @@ class AccountService(AuthService):
         if not entry:
             raise ValueError("Verifica non valida")
         user = self._lock_user(entry.user_id)
+        if not user:
+            # Cleanup may have removed the signup while we waited for the lock.
+            raise ValueError("Verifica scaduta o non valida")
         self.db.refresh(entry)
+        now = utc_now()
         if (
             not user.is_active
-            or entry.used_at
-            or naive_utc(entry.expires_at) <= utc_now()
+            or registration_expired(user, self.settings, now)
+            or not verification_is_current(entry, now)
             or user.pending_email != entry.email
         ):
             raise ValueError("Verifica scaduta o non valida")
@@ -282,9 +303,10 @@ class AccountService(AuthService):
         ):
             raise ValueError("Indirizzo non disponibile")
         old_email = user.email if user.email_verified else None
-        entry.used_at = utc_now()
+        entry.used_at = now
         user.email = entry.email
         user.email_verified = True
+        user.registration_pending = False
         user.pending_email = None
         self.db.execute(
             update(PasswordResetToken)

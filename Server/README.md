@@ -3,9 +3,30 @@
 The server runs the API, the web console and the connection to Android devices. It uses FastAPI and serves the console directly, with no separate frontend build.
 
 Run one backend instance with one worker. Device connections and remote sessions live in that process.
+The application sets PostgreSQL sessions to UTC, preserving other connection
+options. This keeps verification links and account expiration independent of
+the database server's local time zone.
 
 Screens and input use an authenticated WebRTC DataChannel. See the
 [E2EE guide](docs/e2ee.md) for first association, STUN/TURN and verification.
+
+## Android download
+
+Place the [signed build](../Android/README.md#sign-a-portal-release-on-windows)
+in `Server/downloads/android/`. Deploy only `RemotePocket.apk` and `release.json`
+from the same build. Both are excluded from Git. Production Compose mounts this
+directory read-only in the app container. Restart the app after replacing both
+files. For a host process, run from `Server` or set `MYDESK_ANDROID_DOWNLOAD_DIR`.
+
+The login page, dashboard and quick guide show the link only when the APK
+matches its SHA-256 digest and the embedded origin recorded in the manifest
+matches `MYDESK_PUBLIC_BASE_URL`. The build script verifies the Android signature.
+The server trusts the deployment manifest, so restrict write access to the release directory.
+
+`GET /download/RemotePocket.apk` is public and supports HEAD and range requests.
+With rate limiting enabled it allows 20 requests per source in 10 minutes.
+The QR at `/download/android.svg` points to the same URL. Compare the downloaded
+file with the build SHA-256 before publishing links on a separate website.
 
 ## Local setup
 
@@ -64,7 +85,7 @@ The command expires ten minutes after generation. Valid receipt starts a ten-min
 
 ## First account and mobile connection
 
-Open `/` to create the first account on a new installation. Later visits use `/login`; `/register` creates additional accounts with their own devices. Email is optional. Usernames allow 3–30 letters, numbers or underscores. Account passwords need at least 8 characters, uppercase and lowercase letters, a number and a symbol. Weak, common and breached passwords are rejected.
+Open `/setup` to create the first account, `/register` to create another account with its own devices, or `/login` to sign in. Usernames allow 3–30 letters, numbers or underscores. Account passwords need at least 8 characters, uppercase and lowercase letters, a number and a symbol. Weak, common and breached passwords are rejected.
 
 The console has separate pages for the overview, devices, remote sessions, activity, account security and help. Navigation between these pages keeps live remote sessions connected. Reloading or closing the browser page ends that console connection.
 
@@ -146,15 +167,45 @@ python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 This Compose file starts PostgreSQL and Redis only; run the Python server separately. Both services bind to localhost. Keep the generated database password in your local configuration for later runs. An existing PostgreSQL volume keeps its original password.
 
+### Public registration
+
+Staging and production always use `MYDESK_REGISTRATION_MODE=public`. Anyone can register. The first user follows the same steps as everyone else.
+
+1. Register with a username, password and email address. Open the link in the email and confirm the address in the console.
+2. Confirm within **10 minutes of requesting the link**, then sign in with your credentials. A link works once. Use `/verify-email` to request a replacement. Only the latest link works and it expires no later than the registration deadline.
+
+**Unconfirmed public accounts expire after 30 minutes from signup.** Set `MYDESK_UNVERIFIED_ACCOUNT_TTL_MINUTES=30` in `Server/.env` (1–525600 minutes) and restart the server or recreate the app container to change it. The setting also applies to pending registrations. Resending a link never extends the deadline.
+
+Confirmation and resend stop at the deadline. The server checks at startup and about once a minute, removing up to 100 expired signups per pass, including their passwords and verification links. After cleanup the username and address are available again. Rate limits remain in effect. Confirmed accounts, pending email changes, local accounts and accounts predating the signup flag are excluded.
+
+| Endpoint under `/api/auth` | Public registration behavior |
+|---|---|
+| `GET /config` | Reports `email_verification_required`, `email_available` and `unverified_account_ttl_minutes`. |
+| `POST /bootstrap`, `POST /register` | Return `202` with `verification_required: true` and no session. |
+| `POST /login` | A correct password on a pending account returns `403 email_verification_required`. |
+| `POST /registration-verification-request` | Accepts `{"email":"name@example.com"}` and returns a generic `202`. |
+| `POST /email-verify` | Accepts `{"token":"…"}`. Confirmation leaves the user signed out. |
+
+| Limit | Default | Configuration |
+|---|---|---|
+| Signup attempts across `/bootstrap` and `/register` | 3 per hour per IPv4 address or IPv6 /64 | `MYDESK_RATE_LIMIT_REGISTER`, `MYDESK_RATE_LIMIT_REGISTER_WINDOW_SECONDS` |
+| New public accounts across all clients | 30 per 10 minutes | `MYDESK_RATE_LIMIT_REGISTER_GLOBAL` |
+| Resend requests | 3 per hour per IPv4 address or IPv6 /64 | Fixed |
+| Verification emails, including resends | 3 per address per hour, at least 60 seconds apart | Fixed |
+
+These are fixed windows. A signup limit returns `429` with `Retry-After` in seconds. Invalid attempts count toward the client limit only. Reaching the global limit pauses new signups for everyone until the window resets. Existing logins, email verification and resends keep their own limits.
+
+Development defaults to `local` for offline use. To test public registration, configure email below and set `MYDESK_REGISTRATION_MODE=public`. Before switching an existing database, have users add and verify an address under **Account e sicurezza**. Public mode also checks existing sessions and refresh tokens. A verified address stays valid while a change is pending.
+
 ### Email and two-factor authentication
 
-Basic login and remote control work without SMTP. To enable two-factor authentication, generate a Fernet key once and save it as `MYDESK_ENCRYPTION_KEY` in `.env`:
+Without an available mail transport and sender, public signup and resend return `503`. Verified accounts can still sign in. Staging and production also require a Fernet key at startup. Generate it once and save it as `MYDESK_ENCRYPTION_KEY` in `.env` for development or use the production secret file below.
 
 ```bash
 python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
 ```
 
-For email verification and password recovery, also set:
+For SMTP, the default transport, set these variables for email verification and password recovery.
 
 ```dotenv
 MYDESK_PUBLIC_BASE_URL=https://desk.example.com
@@ -167,6 +218,22 @@ MYDESK_SMTP_TLS=starttls
 ```
 
 Replace these values with your server and SMTP settings. `MYDESK_PUBLIC_BASE_URL` must be the address users can open from email links. `ssl` is also supported; unencrypted SMTP is allowed only on localhost in development.
+
+For a native installation with a local mail agent, keep the same public URL
+and encryption key and use the following settings instead.
+
+```dotenv
+MYDESK_EMAIL_TRANSPORT=sendmail
+MYDESK_SENDMAIL_PATH=/usr/sbin/sendmail
+MYDESK_SMTP_FROM=remotepocket@example.org
+```
+
+The worker calls the executable with `-t -i` and passes one message on standard
+input. The local agent chooses the envelope sender. The service user needs
+permission to submit to its queue. The standard Docker image has no mail agent.
+A successful exit confirms local acceptance only. Check the mail log for the
+recipient server's response. Failures use the existing retry queue without
+falling back to SMTP.
 
 Accounts need a verified email address to recover a password by email. Two-factor authentication is managed in the console's account settings. Save the recovery codes when they are shown.
 
@@ -206,6 +273,8 @@ The script refuses to overwrite existing files. The parent directory restricts h
 
 Place your certificate chain at `/etc/mydesk/tls/fullchain.pem` and private key at `/etc/mydesk/tls/privkey.pem`, keeping the private key protected on the host. Use actual files in that directory: certificate symlinks pointing outside it will not resolve inside the container. The directory is mounted read-only into nginx.
 
+Before starting the stack, set the SMTP variables [above](#email-and-two-factor-authentication). Put the SMTP password in `/etc/mydesk/secrets/MYDESK_SMTP_PASSWORD`. Leave it empty only if your relay does not require a password. Compose derives the public URL from `MYDESK_DOMAIN`.
+
 Set your domain and deployment paths, then start the stack:
 
 ```bash
@@ -229,11 +298,11 @@ The stack does not issue or renew certificates. Configure renewal with your cert
 docker compose -f docker-compose.prod.yml exec nginx nginx -s reload
 ```
 
-To enable email in this stack, set the SMTP environment variables described above and put the SMTP password in `/etc/mydesk/secrets/MYDESK_SMTP_PASSWORD`. An empty file is valid when SMTP is unused or does not need a password. Recreate the app container after changing environment settings or secrets.
+Recreate the app container after changing environment settings or secrets. Test delivery and confirmation from a real mailbox before opening registration to users.
 
 ## Database and backups
 
-A fresh database is initialized automatically. Startup supports the specific additive SMS/Telegram upgrade: it adds `devices.connection_mode` and `devices.wake_key_encrypted` when missing, preserving users, pairing and history on SQLite and PostgreSQL. Other incomplete or incompatible schemas are rejected; general migration and SQLite-to-PostgreSQL conversion are not provided. Back up an existing database before upgrading and preserve `MYDESK_ENCRYPTION_KEY`.
+A fresh database is initialized automatically. Startup adds missing `devices.connection_mode`, `devices.wake_key_encrypted`, `email_verifications.issued_at` and `users.registration_pending` on SQLite and PostgreSQL. Existing users default to `registration_pending=false`. Links without an issuance time require a resend. Other incompatible schemas are rejected. Back up an existing database before upgrading and preserve `MYDESK_ENCRYPTION_KEY`.
 
 Users, devices and account history survive restarts. Active remote sessions end when the server stops. Continuous-mode devices reconnect automatically; on-demand devices retry within their remaining window, with at most five minutes after a lost session. After that window, send a fresh wake command. Open a new session from the console after the device is online.
 

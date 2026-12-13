@@ -28,7 +28,7 @@ import uuid
 
 
 @pytest.fixture
-def database_url(tmp_path):
+def database_url(tmp_path, monkeypatch):
     postgres_url = os.environ.get("MYDESK_TEST_POSTGRES_URL")
     if not postgres_url:
         yield f"sqlite+pysqlite:///{tmp_path / 'mydesk-test.db'}"
@@ -38,8 +38,10 @@ def database_url(tmp_path):
     engine = create_db_engine(postgres_url)
     with engine.begin() as connection:
         connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+    # libpq can override the server's default and connection options via PGTZ.
+    monkeypatch.setenv("PGTZ", "Europe/Rome")
     url = make_url(postgres_url).update_query_dict(
-        {"options": f"-csearch_path={schema} -ctimezone=UTC"}
+        {"options": f"-csearch_path={schema}"}
     )
     try:
         yield url.render_as_string(hide_password=False)

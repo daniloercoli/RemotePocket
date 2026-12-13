@@ -60,13 +60,7 @@ async function showAccount() {
 }
 actionButton("registerButton", "authStatus", async () => {
   const credentials = {username: $("username").value, password: $("password").value, ...($("email").value ? {email: $("email").value} : {})};
-  clearCredentials();
-  const epoch = state.authEpoch;
-  try {
-    await postJson("/api/auth/register", credentials, false);
-    if (epoch !== state.authEpoch) return;
-    if (await login("/api/auth/login", credentials)) await showAccount();
-  } catch (error) { if (epoch === state.authEpoch) $("authStatus").textContent = error.message; }
+  if (await registerAccount(credentials)) await showAccount();
 });
 actionButton("verifyMfaButton", "authStatus", async epoch => {
   const data = await postJson("/api/auth/mfa/verify", {challenge_token: state.challenge, ...factor($("loginCode").value)}, false);

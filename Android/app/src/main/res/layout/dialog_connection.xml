@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Block"
+    android:overScrollMode="ifContentScrolls">
+    <LinearLayout style="@style/Block.Dialog">
+        <LinearLayout style="@style/Block"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <ImageView
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_symbol"
+                android:scaleType="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_connection" />
+            <TextView style="@style/Body.Heading.Dialog"
+                android:text="@string/connect_on_open_title" />
+        </LinearLayout>
+
+        <TextView style="@style/Body.Label"
+            android:labelFor="@+id/connection_address"
+            android:text="@string/backend_url" />
+        <TextView style="@style/Body"
+            android:id="@id/connection_address"
+            android:background="@drawable/bg_symbol"
+            android:padding="14dp"
+            android:drawableStart="@drawable/ic_globe"
+            android:drawableTint="@color/primary"
+            android:drawablePadding="10dp"
+            android:gravity="center_vertical"
+            android:textDirection="ltr"
+            android:fontFamily="sans-serif-medium"
+            android:textSize="16sp"
+            android:textColor="@color/ink" />
+        <TextView style="@style/Body"
+            android:layout_marginTop="14dp"
+            android:textSize="15sp"
+            android:text="@string/connect_on_open_message" />
+        <Button style="@style/Action.Primary"
+            android:id="@+id/confirm"
+            android:drawableEnd="@drawable/ic_arrow"
+            android:paddingStart="34dp"
+            android:paddingEnd="14dp"
+            android:text="@string/connect_now" />
+        <Button style="@style/Action"
+            android:id="@+id/decline"
+            android:layout_marginTop="10dp"
+            android:text="@string/connect_later" />
+    </LinearLayout>
+</ScrollView>

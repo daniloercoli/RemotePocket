@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dashboard"
+    style="@style/Block"
+    android:visibility="gone">
+
+    <Button style="@style/Action.Primary"
+        android:id="@+id/connect"
+        android:text="@string/connect_now"
+        android:visibility="gone" />
+
+    <LinearLayout style="@style/Block.Card">
+        <TextView style="@style/Body.Heading"
+            android:drawableStart="@drawable/ic_settings"
+            android:text="@string/wake_setup_title" />
+        <Switch style="@style/Body.Label"
+            android:id="@+id/keep_connected"
+            android:layout_marginTop="4dp"
+            android:saveEnabled="false"
+            android:minHeight="48dp"
+            android:switchPadding="12dp"
+            android:textSize="15sp"
+            android:text="@string/keep_connected" />
+        <TextView style="@style/Body"
+            android:layout_marginTop="0dp"
+            android:text="@string/wake_guide" />
+        <TextView style="@style/Body"
+            android:id="@+id/configuration_status" />
+        <Button style="@style/Action"
+            android:id="@+id/retry"
+            android:text="@string/retry_wake_configuration" />
+        <Button style="@style/Action.Link"
+            android:id="@+id/options"
+            android:drawableEnd="@drawable/ic_down"
+            android:text="@string/wake_options" />
+        <LinearLayout style="@style/Block"
+            android:id="@+id/wake_options"
+            android:visibility="gone">
+            <TextView style="@style/Body"
+                android:id="@+id/wake_status" />
+            <Button style="@style/Action.Link"
+                android:id="@+id/sms"
+                android:drawableStart="@drawable/ic_sms"
+                android:text="@string/sms_permission" />
+            <Button style="@style/Action.Link"
+                android:id="@+id/telegram"
+                android:drawableStart="@drawable/ic_send"
+                android:text="@string/telegram_permission" />
+            <TextView style="@style/Body" android:text="@string/telegram_guide" />
+            <Button style="@style/Action.Link"
+                android:id="@+id/battery"
+                android:drawableStart="@drawable/ic_battery"
+                android:text="@string/battery_settings" />
+            <TextView style="@style/Body" android:text="@string/battery_guide" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout style="@style/Block.Card">
+        <TextView style="@style/Body.Heading"
+            android:drawableStart="@drawable/ic_shield"
+            android:text="@string/e2ee_identity_title" />
+        <TextView style="@style/Body.Label" android:text="@string/e2ee_device_fingerprint" />
+        <TextView style="@style/Body.Fingerprint" android:id="@+id/identity" />
+        <TextView style="@style/Body" android:text="@string/e2ee_identity_guide" />
+        <TextView style="@style/Body.Label" android:text="@string/e2ee_trusted_consoles" />
+        <TextView style="@style/Body" android:id="@+id/console_info" />
+        <TextView style="@style/Body.Fingerprint" android:id="@+id/consoles" />
+        <Button style="@style/Action.Danger"
+            android:id="@+id/revoke"
+            android:text="@string/e2ee_revoke_consoles" />
+    </LinearLayout>
+
+    <LinearLayout style="@style/Block.Card">
+        <TextView style="@style/Body.Heading"
+            android:drawableStart="@drawable/ic_code"
+            android:text="@string/diagnostics_title" />
+        <Switch style="@style/Body.Label"
+            android:id="@+id/ice_debug"
+            android:layout_marginTop="4dp"
+            android:saveEnabled="false"
+            android:minHeight="48dp"
+            android:switchPadding="12dp"
+            android:textSize="15sp"
+            android:text="@string/ice_debug" />
+        <TextView style="@style/Body"
+            android:id="@+id/ice_debug_status"
+            android:layout_marginTop="0dp"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/ice_debug_off" />
+        <Button style="@style/Action"
+            android:id="@+id/ice_debug_clear"
+            android:text="@string/ice_debug_clear" />
+    </LinearLayout>
+
+    <Button style="@style/Action"
+        android:id="@+id/pair_again"
+        android:text="@string/pair_again" />
+</LinearLayout>

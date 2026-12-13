@@ -121,10 +121,15 @@ async function requestJson(url, method = "GET", body, authenticated = true, acce
   });
   let data;
   try { data = await response.json(); }
-  catch { throw new Error("Il servizio non risponde correttamente. Riprova tra poco."); }
+  catch {
+    if (response.status !== 429) throw new Error("Il servizio non risponde correttamente. Riprova tra poco.");
+    data = {};
+  }
   if (!response.ok) {
     const error = new Error(typeof data.detail === "string" ? data.detail : "Richiesta non valida");
     error.status = response.status;
+    error.code = data.code;
+    if (response.status === 429) error.retryAfter = Number(response.headers?.get?.("Retry-After"));
     throw error;
   }
   return data;
@@ -237,14 +242,34 @@ async function acceptAuthentication(data, epoch) {
   return true;
 }
 
+function verificationPending(email = "") {
+  $("authStatus").textContent = "Conferma l’indirizzo email prima di accedere.";
+  updateUI("verificationPending", {email});
+  return false;
+}
+
+async function registerAccount(credentials) {
+  clearCredentials();
+  const epoch = state.authEpoch;
+  const result = await postJson("/api/auth/register", credentials, false);
+  if (epoch !== state.authEpoch) return false;
+  if (result.verification_required) return verificationPending(credentials.email);
+  return login("/api/auth/login", credentials);
+}
+
 async function login(endpoint, credentials) {
   credentials ??= {username: $("username").value, password: $("password").value,
     ...(endpoint.endsWith("bootstrap") && $("email").value ? {email: $("email").value} : {})};
   clearCredentials();
   const epoch = state.authEpoch;
   try {
-    return await acceptAuthentication(await postJson(endpoint, credentials, false), epoch);
+    const data = await postJson(endpoint, credentials, false);
+    if (data.verification_required) {
+      return epoch === state.authEpoch && verificationPending(credentials.email);
+    }
+    return await acceptAuthentication(data, epoch);
   } catch (error) {
+    if (epoch === state.authEpoch && error.code === "email_verification_required") return verificationPending();
     if (epoch === state.authEpoch) $("authStatus").textContent = error.message;
     throw error;
   }
@@ -407,6 +432,7 @@ async function beginSessionE2ee(session, settings, pending) {
       onFrame: packet => {if (current()) handleBinaryMessage(packet, session.sessionId);},
       onReady: () => {if (current()) {showSession(); updateUI("sessionsChanged"); log("Sessione end-to-end verificata e pronta.");}},
       onClose: failed});
+    updateUI("sessionsChanged");
     await session.e2ee.start();
   } catch (error) {failed(error.message);}
 }
