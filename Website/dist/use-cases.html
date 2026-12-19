@@ -4,218 +4,110 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="I built RemotePocket to help my parents with their phones. Discover everyday uses for remote Android support, from helping family to supporting work devices and testing apps.">
+    <title>RemotePocket — How to help family members remotely</title>
+    <meta name="description" content="Make text bigger, fix notifications or set up an app on a family member’s Android phone. All from the browser you approved together.">
     <meta name="theme-color" content="#f3f8ff">
-    <title>Use cases — RemotePocket</title>
+    <link rel="alternate" hreflang="en" href="https://remotepocket.ercoliconsulting.eu/use-cases.html">
+    <link rel="alternate" hreflang="it" href="https://remotepocket.ercoliconsulting.eu/it/use-cases.html">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23275fc4'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='31' font-weight='700' letter-spacing='-2' fill='%23ffffff'%3ERP%3C/text%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="styles.css?v=privacy">
   </head>
   <body>
-    <a class="skip-link" href="#main">Skip to content</a>
-    <header class="site-header">
-      <div class="wrap header-inner">
-        <a class="brand" href="index.html" aria-label="RemotePocket home">
-          <span class="brand-mark" aria-hidden="true">rp</span>
-          <span>RemotePocket</span>
-        </a>
-        <nav class="primary-navigation" aria-label="Main navigation">
-          <a href="index.html">Home</a>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="index.html" aria-label="RemotePocket home"><span aria-hidden="true">rp</span>RemotePocket</a>
+        <nav class="menu" aria-label="Main navigation">
+          <a href="index.html#how-it-works">How it works</a>
           <a href="use-cases.html" aria-current="page">Use cases</a>
           <a href="security.html">Security</a>
           <a href="index.html#open-source">Open source</a>
-          <a href="index.html#contact">Contact</a>
-          <a class="app-link" href="https://app.remotepocket.ercoliconsulting.eu/login">Sign in</a>
         </nav>
-        <nav class="language-switch" aria-label="Language">
-          <a href="use-cases.html" lang="en" hreflang="en" aria-label="English" title="English" aria-current="true"><span aria-hidden="true"><svg viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="48" fill="#00247d"/><path d="M0 0L64 48M64 0L0 48" stroke="#fff" stroke-width="8"/><path d="M0 0L64 48M64 0L0 48" stroke="#cf142b" stroke-width="4"/><path d="M32 0v48M0 24h64" stroke="#fff" stroke-width="8"/><path d="M32 0v48M0 24h64" stroke="#cf142b" stroke-width="4"/></svg></span> EN</a>
-          <a href="it/use-cases.html" lang="it" hreflang="it" aria-label="Italiano" title="Italiano"><span aria-hidden="true"><svg viewBox="0 0 64 48" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="48" fill="#fff"/><rect width="21.33" height="48" fill="#008c45"/><rect x="42.67" width="21.33" height="48" fill="#cd212a"/></svg></span> IT</a>
+        <nav class="languages" aria-label="Language">
+          <a href="use-cases.html" hreflang="en" lang="en" aria-label="English" aria-current="true">EN</a>
+          <a href="it/use-cases.html" hreflang="it" lang="it" aria-label="Italiano">IT</a>
         </nav>
+        <a class="login" href="https://app.remotepocket.ercoliconsulting.eu/login">Sign in <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
       </div>
     </header>
-
     <main id="main">
-      <section class="story-section" aria-labelledby="story-title">
-        <div class="wrap">
-          <div class="story-grid">
-            <div class="story-copy">
-              <p class="eyebrow">Use cases · It started with my family</p>
-              <h1 id="story-title">Why I built<br><span>RemotePocket.</span></h1>
-              <p class="story-lead">I wanted to help my elderly parents manage and configure their phones, even when I wasn't there.</p>
-              <p>I wanted to set up and approve my browser together with them, then help again without asking them to approve that same browser for every session.</p>
-              <p>After setup and browser approval, I can see the screen and make changes directly when they need a hand, instead of trying to explain every tap over the phone.</p>
-            </div>
-            <aside class="story-aside" aria-labelledby="everyday-title">
-              <h2 id="everyday-title">Small things that make a difference</h2>
-              <ul>
-                <li>Make text larger and the phone easier to read.</li>
-                <li>Check why an app's notifications are silent.</li>
-                <li>Help configure an app or find a setting.</li>
-                <li>See the same screen while talking on the phone.</li>
-              </ul>
-              <p class="case-source">Related example: <a href="https://static.teamviewer.com/resources/2021/03/Doro_TeamViewer_Case-Study_EN.pdf">Doro's support for older phone users (PDF)</a>.</p>
-            </aside>
-          </div>
-          <div class="setup-note">
-            <h2>Approve each browser once. Keep helping from it.</h2>
-            <p>During setup, save the phone’s fingerprint in the browser after checking it in the Android app. Compare the browser’s fingerprint on both screens and approve it locally on Android. Each new browser needs its own approval; later sessions from that browser use the device password without a new confirmation.</p>
-            <p>When help is needed, send the activation message prepared by the web app via SMS or Telegram. The phone waits between sessions to save battery, or you can choose to keep it connected. <a href="index.html#on-demand">See how to connect with a message.</a></p>
-            <p>If a browser loses its local identity, associate and approve it again on the phone. Recovering the account does not restore that browser approval.</p>
-            <p>The phone needs internet access, must be unlocked and must have RemotePocket ready to use. If Android closes the app or the phone locks, the person holding it may need to help. They can pause RemotePocket or remove its local configuration at any time.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="use-cases-section" aria-labelledby="cases-title">
-        <div class="wrap">
-          <div class="next-intro">
-            <p class="eyebrow">Beyond family support</p>
-            <h2 id="cases-title">Other ways it can help.</h2>
-            <p>These examples adapt common remote-support uses to RemotePocket's current Android features. The linked articles and case studies describe the wider use cases.</p>
-          </div>
-          <ol class="use-case-list">
-            <li>
-              <article class="use-case" aria-labelledby="personal-title">
-                <div class="case-heading">
-                  <span class="case-number" aria-hidden="true">01</span>
-                  <h3 id="personal-title">Reach your own phone or tablet</h3>
-                </div>
-                <div class="case-copy">
-                  <p>You may keep a second Android device at home or in another room. Open an app or check a setting from your computer, as long as the device is ready for remote access.</p>
-                  <p class="case-example"><strong>For example:</strong> check the app on a spare tablet without going back to pick it up.</p>
-                  <p class="case-source">Background: <a href="https://www.splashtop.com/blog/remote-access-view-control-android-phones-tablets">Splashtop's guide to remote Android access</a>.</p>
-                </div>
-              </article>
-            </li>
-            <li>
-              <article class="use-case" aria-labelledby="workplace-title">
-                <div class="case-heading">
-                  <span class="case-number" aria-hidden="true">02</span>
-                  <h3 id="workplace-title">Help a colleague get back to work</h3>
-                </div>
-                <div class="case-copy">
-                  <p>When a work app behaves unexpectedly, see the problem on the employee's phone and work through the settings together. This can avoid a long exchange of screenshots and instructions.</p>
-                  <p class="case-example"><strong>For example:</strong> check a notification setting that is hiding new job alerts.</p>
-                  <p class="case-source">Background: <a href="https://static.teamviewer.com/resources/2020/09/TeamViewer-Mobile-Device-Support-Solution-Brief_EN.pdf">TeamViewer's mobile device support brief (PDF)</a>.</p>
-                </div>
-              </article>
-            </li>
-            <li>
-              <article class="use-case" aria-labelledby="customers-title">
-                <div class="case-heading">
-                  <span class="case-number" aria-hidden="true">03</span>
-                  <h3 id="customers-title">Support customers after setup</h3>
-                </div>
-                <div class="case-copy">
-                  <p>A technician or small support business can help with devices already paired with the customer's permission. Look at an app's settings and explain a fix without arranging another visit.</p>
-                  <p class="case-example"><strong>For example:</strong> help a customer finish configuring an app you installed for them.</p>
-                  <p class="case-source">Background: <a href="https://static.teamviewer.com/resources/2020/09/TeamViewer-Mobile-Device-Support-Solution-Brief_EN.pdf">TeamViewer's mobile support for customers and service providers (PDF)</a>.</p>
-                </div>
-              </article>
-            </li>
-            <li>
-              <article class="use-case" aria-labelledby="field-title">
-                <div class="case-heading">
-                  <span class="case-number" aria-hidden="true">04</span>
-                  <h3 id="field-title">Help people working away from the office</h3>
-                </div>
-                <div class="case-copy">
-                  <p>Drivers, field technicians and staff at another branch may need help while their support person is elsewhere. A remote view makes it easier to understand what is blocking them.</p>
-                  <p class="case-example"><strong>For example:</strong> help a technician, while they are safely stopped, find the right screen in a job app.</p>
-                  <p class="case-source">Background: <a href="https://static.teamviewer.com/resources/2020/08/TeamViewer-for-Internal-Remote-Support-Solution-Brief_en_us.pdf">TeamViewer's distributed support and logistics examples (PDF)</a>.</p>
-                </div>
-              </article>
-            </li>
-            <li>
-              <article class="use-case" aria-labelledby="retail-title">
-                <div class="case-heading">
-                  <span class="case-number" aria-hidden="true">05</span>
-                  <h3 id="retail-title">Check tablets in shops and public spaces</h3>
-                </div>
-                <div class="case-copy">
-                  <p>Android tablets can serve as menus, check-in screens, information kiosks or displays. Check what is on screen and adjust app settings from another location.</p>
-                  <p class="case-example"><strong>For example:</strong> return a reception tablet to its welcome screen. Compatibility depends on the device and its kiosk restrictions.</p>
-                  <p class="case-source">Background: <a href="https://static.teamviewer.com/resources/2020/09/TeamViewer-Mobile-Device-Support-Solution-Brief_EN.pdf">TeamViewer's kiosk, retail and digital signage examples (PDF)</a>.</p>
-                </div>
-              </article>
-            </li>
-            <li>
-              <article class="use-case" aria-labelledby="education-title">
-                <div class="case-heading">
-                  <span class="case-number" aria-hidden="true">06</span>
-                  <h3 id="education-title">Keep learning devices ready</h3>
-                </div>
-                <div class="case-copy">
-                  <p>A school or training centre may have tablets used in different rooms or lent to learners. Help resolve a problem on an agreed, paired device without moving it to the IT office.</p>
-                  <p class="case-example"><strong>For example:</strong> check a learning app's settings before the next lesson.</p>
-                  <p class="case-source">Background: <a href="https://www.splashtop.com/blog/remote-access-education-uses">Splashtop's education and school IT examples</a>.</p>
-                </div>
-              </article>
-            </li>
-            <li>
-              <article class="use-case" aria-labelledby="volunteers-title">
-                <div class="case-heading">
-                  <span class="case-number" aria-hidden="true">07</span>
-                  <h3 id="volunteers-title">Support volunteers in different places</h3>
-                </div>
-                <div class="case-copy">
-                  <p>In an association, one person may help several volunteers with their phones. Remote support can make that practical even when everyone works from a different place.</p>
-                  <p class="case-example"><strong>For example:</strong> help a volunteer find and configure the app used to organise shifts.</p>
-                  <p class="case-source">Background: <a href="https://static.teamviewer.com/resources/2020/08/TeamViewer-for-Internal-Remote-Support-Solution-Brief_en_us.pdf">TeamViewer's volunteer organisation example (PDF)</a>.</p>
-                </div>
-              </article>
-            </li>
-            <li>
-              <article class="use-case" aria-labelledby="testing-title">
-                <div class="case-heading">
-                  <span class="case-number" aria-hidden="true">08</span>
-                  <h3 id="testing-title">Try an app on a real device</h3>
-                </div>
-                <div class="case-copy">
-                  <p>Developers and testers can inspect an app on a paired Android phone at another desk or location. Use the browser to repeat taps and check what the user sees.</p>
-                  <p class="case-example"><strong>For example:</strong> manually reproduce a layout problem on a particular phone model.</p>
-                  <p class="case-source">Background: <a href="https://github.com/DeviceFarmer/stf">DeviceFarmer STF's browser-based device testing</a>.</p>
-                </div>
-              </article>
-            </li>
-          </ol>
-          <div class="fit-note">
-            <h3>What these examples cover</h3>
-            <p>RemotePocket currently provides screen viewing and manual control on Android: taps, swipes, navigation and text entry in supported fields. Screen viewing requires Android 11 or newer. App and device restrictions still apply.</p>
-            <p>Fleet-wide app deployment, automatic updates, test automation and dedicated kiosk management are not included. The examples above describe individual support sessions; they do not imply those extra features.</p>
-            <div class="cta-actions"><a class="button button-primary" href="https://app.remotepocket.ercoliconsulting.eu/register">Create a free account</a><a class="text-link" href="https://github.com/daniloercoli/RemotePocket">Source on GitHub <span aria-hidden="true">↗</span></a></div>
-            <p class="availability" id="service-availability">Confirm your email address within 10 minutes to activate your account.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="security-section" aria-labelledby="case-security-title">
-        <div class="wrap security-grid">
-          <div class="section-intro"><p class="eyebrow">End-to-end encryption</p><h2 id="case-security-title">Screen and controls<br>between the endpoints.</h2><a class="text-link" href="security.html">Read about security and setup <span aria-hidden="true">→</span></a></div>
-          <div class="security-details"><article class="security-card"><h3>Encrypted screen and controls</h3><p>Images and commands use an encrypted connection between your browser and Android. The server sets up the connection, authorizes sessions and stores account, device and activity information.</p></article></div>
-        </div>
-      </section>
-
-      <section class="contact-section" id="contact" aria-labelledby="use-contact-title">
-        <div class="wrap contact-grid">
+      <section class="hero subhero" aria-labelledby="headline">
+        <div class="wrap split">
           <div>
-            <p class="eyebrow">Contact</p>
-            <h2 id="use-contact-title">Have a similar<br>situation?</h2>
+            <p class="eyebrow">Use cases</p>
+            <h1 id="headline">Help your family.<br><span>Even from afar.</span></h1>
+            <p class="lead">I built RemotePocket to help my parents with their phones. We approved my browser together. Now, whenever they need a hand, I can see what they see and help from my computer.</p>
+            <a class="text-link" href="index.html#how-it-works">How to get started together <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
           </div>
-          <div class="contact-details">
-            <p>Tell me who you want to help and what you need to do on their device.</p>
-            <a class="email-link" href="mailto:remotepocket@ercoliconsulting.eu?subject=RemotePocket%20use%20case">remotepocket@ercoliconsulting.eu</a>
-            <p class="contact-note">RemotePocket is open source under the GNU GPL v3 or later. You can run it on your own server.</p>
+          <figure class="chat">
+            <figcaption><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13a8 8 0 0 1-8 7H4l1-4a8 8 0 1 1 16-3Z"/><path d="M8 11h8m-8 4h5"/></svg> A family example</figcaption>
+            <p>The text in my messages is tiny. Can you help?</p>
+            <p>Sure, I’ll make the text bigger. How’s that?</p>
+            <p>Much better!</p>
+          </figure>
+        </div>
+      </section>
+
+      <section class="wrap band">
+        <p class="eyebrow">Everyday help</p>
+        <h2>Three ways to lend a hand.</h2>
+        <div class="three">
+          <article>
+            <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m2 19 6-15 6 15M4 14h8m4-3q6-2 6 2v6m0-4q-7-1-6 3t6-1"/></svg></div>
+            <h3>Make text easier to read</h3>
+            <p>Open the phone settings and adjust the font size together until it feels right.</p>
+          </article>
+          <article>
+            <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0c0 3 1 5 2 7H3q2-3 2-7m5 10q2 3 4 0M3 3 1 6m20-3 2 3"/></svg></div>
+            <h3>Bring back a ringtone</h3>
+            <p>If the phone has gone quiet, check the volume and the app’s notification settings.</p>
+          </article>
+          <article>
+            <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 21C9 18 2 14 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 6-7 10-10 13Z"/></svg></div>
+            <h3>Teach a shortcut</h3>
+            <p>Show a family member how to add a contact to favourites. Then let them try it.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="tint band">
+        <div class="wrap split">
+          <div>
+            <p class="eyebrow">More examples</p>
+            <h2>Beyond the family.</h2>
+            <p class="lead">You can also help a colleague or customer with their permission. Each new browser needs approval on the device.</p>
+            <a class="text-link" href="security.html">How sessions stay private <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+          </div>
+          <div class="answers">
+            <details open><summary>A spare phone or tablet</summary><p>Open an app or check settings on another Android device you own, as long as it’s paired, online and unlocked.</p></details>
+            <details><summary>Colleagues in the office or on site</summary><p>If a colleague is missing work alerts, check the app permissions together on their phone.</p></details>
+            <details><summary>Customer support</summary><p>After setting up a phone together, help a customer change a setting without another visit.</p></details>
+            <details><summary>Shop or reception tablets</summary><p>Return a tablet to its welcome screen. Kiosk restrictions may limit what you can do.</p></details>
+            <details><summary>Schools and volunteer groups</summary><p>Walk a teacher through an app or help a volunteer find the shift calendar on their phone.</p></details>
+            <details><summary>Testing on an Android device</summary><p>Repeat the steps that cause a problem by hand and check how the app looks on a different screen.</p></details>
           </div>
         </div>
+      </section>
+
+      <section class="wrap open">
+        <div>
+          <p class="eyebrow">Free hosted service</p>
+          <h2>Set up the phone together.</h2>
+          <p>Screen sharing needs Android 11 or later with the phone unlocked and online. Some apps block screen sharing. The person using the phone can pause support at any time.</p>
+        </div>
+        <a class="button primary" href="https://app.remotepocket.ercoliconsulting.eu/register">Start for free <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
       </section>
     </main>
-
-    <footer class="site-footer">
-      <div class="wrap footer-inner">
-        <a class="brand footer-brand" href="index.html">RemotePocket</a>
-        <p>Use it on devices you own or have permission to manage.</p>
-        <a href="security.html">Security</a>
-        <a href="license.txt">GPL-3.0-or-later</a>
+    <footer id="contact">
+      <div class="wrap">
+        <div class="foot-links">
+          <a class="brand" href="index.html" aria-label="RemotePocket home"><span aria-hidden="true">rp</span>RemotePocket</a>
+          <a href="security.html">Security</a>
+          <a href="https://github.com/daniloercoli/RemotePocket">GitHub</a>
+          <a href="license.txt" hreflang="en">GPL-3.0-or-later</a>
+          <a href="mailto:remotepocket@ercoliconsulting.eu?subject=RemotePocket">remotepocket@ercoliconsulting.eu</a>
+        </div>
+        <p>Use RemotePocket only on devices you own or have permission to manage.</p>
       </div>
     </footer>
   </body>

@@ -18,13 +18,19 @@ Open [the local preview](http://127.0.0.1:8765/). The English pages are at `/` a
 
 ## Console screenshots
 
-Both home pages share the WebP files in `dist/screenshots/`. The images show the
-Italian console with a fictional account, devices and activity. To refresh them,
-render `Server/app/static/console.html` locally with mock API and WebSocket
-responses in a clean browser profile. Capture each view at 1320 × 978 and
-400 × 668 CSS pixels at 2× resolution. On mobile, scroll to the device list,
-device card or event log before capturing. Each preview links to the full
-desktop view.
+Both languages share the illustration in `dist/connection.svg` and WebP files
+in `dist/screenshots/`. The gallery shows the Italian console with a fictional
+account, devices, events and connection measurements. Each preview links to
+the full desktop screenshot.
+
+To refresh the gallery, render `Server/app/static/console.html` in a clean local
+browser profile with mock API and WebSocket responses. Capture at 2× resolution.
+Use 1320 × 978 CSS pixels for desktop and 400 × 668 for mobile, scrolling to
+the device list, device card or activity feed as appropriate. For the session
+use 400 × 714 on mobile. Show a simulated verified session with the fictional
+phone screen from the illustration (`#display`). Capture the mobile
+`#connectionStats` element separately for the security pages. Keep the image
+dimensions in both languages in sync with the files.
 
 ## Publish
 

@@ -84,10 +84,12 @@ def test_disconnect_commits_sessions_before_notifying_peers(
 def test_stalled_websocket_writes_release_handler_even_if_close_also_stalls(
     client, monkeypatch, message
 ):
-    monkeypatch.setattr("app.observability.WEBSOCKET_SEND_TIMEOUT_SECONDS", 0.01)
+    # Expire each write on the next event-loop turn, even on a busy runner.
+    monkeypatch.setattr("app.observability.WEBSOCKET_SEND_TIMEOUT_SECONDS", 0)
 
     async def run():
         cleaned_up = False
+        cancelled = []
 
         async def endpoint(scope, receive, send):
             nonlocal cleaned_up
@@ -96,10 +98,13 @@ def test_stalled_websocket_writes_release_handler_even_if_close_also_stalls(
             finally:
                 cleaned_up = True
 
-        async def blocked_send(message):
-            await asyncio.Event().wait()
+        async def blocked_send(outgoing):
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelled.append(outgoing)
+                raise
 
-        send = AsyncMock(side_effect=blocked_send)
         scope = {
             "type": "websocket",
             "app": client.app,
@@ -107,12 +112,13 @@ def test_stalled_websocket_writes_release_handler_even_if_close_also_stalls(
             "path": "/console/ws",
             "state": {},
         }
+        # This outer deadline only guards against a missing middleware timeout.
         await asyncio.wait_for(
-            ObservabilityMiddleware(endpoint)(scope, AsyncMock(), send), 0.5
+            ObservabilityMiddleware(endpoint)(scope, AsyncMock(), blocked_send),
+            timeout=5,
         )
         assert cleaned_up
-        assert send.await_count == 2
-        assert send.call_args.args[0] == {"type": "websocket.close", "code": 1011}
+        assert cancelled == [message, {"type": "websocket.close", "code": 1011}]
 
     asyncio.run(run())
 

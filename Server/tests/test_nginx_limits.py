@@ -221,6 +221,22 @@ def read_headers(transport):
     return response
 
 
+def wait_for_access_log(path: Path, request: str, *, count: int = 1) -> str:
+    # nginx can finish the response before the access log entry is visible.
+    deadline = time.monotonic() + 3
+    while True:
+        log = path.read_text(encoding="utf-8") if path.exists() else ""
+        complete = log[: log.rfind("\n") + 1]
+        found = complete.count(request)
+        if found >= count:
+            return complete
+        if time.monotonic() >= deadline:
+            pytest.fail(
+                f"Expected {count} completed log entries for {request}, found {found}"
+            )
+        time.sleep(0.02)
+
+
 def test_http_flood_is_stopped_before_upstream_despite_forged_forwarding(
     tmp_path, nginx_binary
 ):
@@ -235,8 +251,10 @@ def test_http_flood_is_stopped_before_upstream_despite_forged_forwarding(
         assert status == 429
         assert headers["X-Frame-Options"] == "DENY"
         assert headers["Content-Security-Policy"].startswith("default-src 'none'")
-        assert "private-query" not in access_log.read_text()
-        assert "limit_req=REJECTED" in access_log.read_text()
+        log = wait_for_access_log(access_log, '"GET /different HTTP/1.1"')
+        assert '"GET /missing HTTP/1.1" 404 ' in log
+        assert "private-query" not in log
+        assert re.search(r'"GET /different HTTP/1\.1" 429 \d+ limit_req=REJECTED ', log)
 
 
 def test_sensitive_aliases_share_one_budget_before_validation(tmp_path, nginx_binary):
@@ -313,6 +331,6 @@ def test_dry_run_records_excess_without_rejecting_requests(tmp_path, nginx_binar
             assert [request("/missing")[0] for _ in range(3)] == [404, 404, 404]
             release.set()
             read_headers(pending)
-        log = access_log.read_text()
+        log = wait_for_access_log(access_log, '"GET /missing HTTP/1.1"', count=3)
         assert "limit_req=REJECTED_DRY_RUN" in log
         assert "limit_conn=REJECTED_DRY_RUN" in log

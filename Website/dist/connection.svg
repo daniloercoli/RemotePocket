@@ -1,0 +1,107 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 464" fill="none">
+  <defs>
+    <linearGradient id="glass" x2=".8" y2="1">
+      <stop stop-color="#324b77"/><stop offset="1" stop-color="#0b1936"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#f8fcff"/><stop offset=".35" stop-color="#cedbeb"/><stop offset="1" stop-color="#899fbe"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".2" y2="1">
+      <stop stop-color="#548cf5"/><stop offset=".31" stop-color="#aedbff"/><stop offset=".55" stop-color="#fff5c3"/>
+    </linearGradient>
+    <linearGradient id="lake" x2=".35" y2="1">
+      <stop stop-color="#5becd9"/><stop offset="1" stop-color="#2667d4"/>
+    </linearGradient>
+    <linearGradient id="hill" x2="0" y2="1">
+      <stop stop-color="#126e9d"/><stop offset="1" stop-color="#133582"/>
+    </linearGradient>
+    <linearGradient id="seal" x2=".6" y2="1">
+      <stop stop-color="#418dff"/><stop offset="1" stop-color="#1b52cd"/>
+    </linearGradient>
+    <filter id="shadow" x="-35%" y="-35%" width="170%" height="190%">
+      <feDropShadow dx="0" dy="12" stdDeviation="11" flood-color="#163d82" flood-opacity=".24"/>
+    </filter>
+    <filter id="small" x="-55%" y="-55%" width="210%" height="220%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#0a235c" flood-opacity=".3"/>
+    </filter>
+    <pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse">
+      <circle cx="7" cy="7" r="1.7" fill="#6596ed"/>
+    </pattern>
+    <clipPath id="corners"><rect width="180" height="360" rx="23"/></clipPath>
+    <path id="pine" d="M0 0v-30L-8-12H-4L-11-3H-1V0Z M0 0v-30L8-12H4L11-3H1V0Z" fill="#103a79"/>
+    <!-- A fictional Android home screen, mirrored in the browser. -->
+    <g id="display" clip-path="url(#corners)">
+      <path fill="url(#sky)" d="M0 0h180v360H0z"/>
+      <g fill="#fff" font-family="Segoe UI, sans-serif">
+        <text x="90" y="92" font-size="46" font-weight="350" letter-spacing="-2" text-anchor="middle">10:24</text>
+        <path d="M129 14q6-5 12 0l-6 7Zm15 6 8-8v8Zm12-7h4v-1h2v1h1v8h-7z"/>
+        <path d="M10 123q2-6 9-6 4-9 12-4 8-2 10 5 6-1 9 5Zm117-19q4-6 9-5 7-8 15 0 6-1 9 5Z" opacity=".7"/>
+      </g>
+      <circle cx="112" cy="161" r="28" fill="#ffce6a"/>
+      <path d="m0 144 33 12 29-20 30 33 22 9 19-17 33-14 14-13v90H0z" fill="#8daded"/>
+      <path d="m40 151 22-15 17 19-13-7-5 6-3-7Z" fill="#eefaff"/>
+      <path d="m0 127 26 19 26 28 18 2 34 29 38-41 38-19v86H0z" fill="#5083d2"/>
+      <path d="M0 157q54 13 109 54l71-35v46H0Z" fill="#2275a9"/>
+      <path d="M0 202h180v158H0z" fill="url(#lake)"/>
+      <path d="M22 219h51m10 4h35m-75 24h25m13-11h51m-47 22h13m8-47h52M12 236h18" stroke="#d7fbff" stroke-width="2" opacity=".65" stroke-linecap="round"/>
+      <path d="M0 177q28 4 50 25l32 10H0Zm180-18q-35 42-75 53l31 12 44 2Z" fill="#185993"/>
+      <path d="M180 217q-25 16-46 20t-75 32L0 296v64h180z" fill="url(#hill)"/>
+      <path d="M0 224q69 45 97 49t83 33v54H0Z" fill="#103a79"/>
+      <use href="#pine" x="18" y="238"/><use href="#pine" x="33" y="251"/><use href="#pine" x="51" y="258"/>
+      <use href="#pine" x="164" y="293"/><use href="#pine" x="145" y="302"/>
+      <rect x="10" y="294" width="160" height="46" rx="22" fill="#fff" opacity=".2"/>
+      <circle cx="35" cy="317" r="16" fill="#17b797"/>
+      <path d="M29 308q-5 2-1 10t11 7l4-3-6-4-2 2-4-5 2-2-2-5Z" fill="#fff"/>
+      <circle cx="72" cy="317" r="16" fill="#3282ff"/>
+      <path d="M64 310h16v12H69l-5 4Z" fill="white"/>
+      <circle cx="109" cy="317" r="16" fill="#fff"/>
+      <path d="M109 317h-9q0-9 9-9" fill="#ff726b"/><path d="M109 317v-9q9 0 9 9" fill="#ffbd44"/>
+      <path d="M109 317h9q0 9-9 9" fill="#1ab7a0"/><path d="M109 317v9q-9 0-9-9" fill="#4187fa"/>
+      <circle cx="146" cy="317" r="16" fill="#f3f6ff"/>
+      <rect x="137" y="311" width="18" height="13" rx="3" fill="#243966"/>
+      <circle cx="146" cy="317.5" r="4" stroke="#afddff" stroke-width="2"/>
+      <path d="M64 351h52" stroke="white" stroke-width="3" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <circle cx="348" cy="235" r="218" fill="#deedff"/>
+  <circle cx="348" cy="235" r="194" stroke="white" stroke-width="1.5" opacity=".8"/>
+  <path d="M8 116V36h123v80Zm520-70h112v76H528z" fill="url(#dots)" opacity=".55"/>
+  <path d="M640 195v24m-12-12h24M158 29v14m-7-7h14" stroke="#4285f4" stroke-linecap="round" stroke-width="4"/>
+  <g filter="url(#shadow)">
+    <rect x="42" y="72" width="470" height="302" rx="18" fill="#13233f" stroke="#596f92" stroke-width="2"/>
+    <rect x="52" y="83" width="450" height="281" rx="9" fill="url(#glass)"/>
+    <path d="M52 93q0-10 10-10h430q10 0 10 10v27H52Z" fill="#fff"/>
+    <circle cx="71" cy="101" r="4.3" fill="#ff9587"/><circle cx="86" cy="101" r="4.3" fill="#ffc859"/><circle cx="101" cy="101" r="4.3" fill="#4dd8ac"/>
+    <rect x="138" y="90" width="277" height="23" rx="7" fill="#eff5fd"/>
+    <g fill="#304967" font-family="Segoe UI, sans-serif" font-weight="600" font-size="13">
+      <text x="283" y="106" text-anchor="middle">RemotePocket</text>
+      <path d="M226 100v-2a3.5 3.5 0 0 1 7 0v2h1v7h-9v-7zm1.5 0h4v-2a2 2 0 0 0-4 0z" fill-rule="evenodd"/>
+    </g>
+    <path d="M472 97h13m-13 5h13m-13 5h13" stroke="#8194b2" stroke-linecap="round" stroke-width="2"/>
+    <use href="#display" transform="translate(193 130) scale(.62)"/>
+    <g stroke="#d0e3ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="137" y="185" width="36" height="112" rx="17" fill="#ffffff14" stroke="#ffffff30" stroke-width="1"/>
+      <path d="m158 205-7 6 7 6"/><circle cx="155" cy="241" r="6"/><rect x="149" y="265" width="12" height="12" rx="2"/>
+    </g>
+    <path d="M8 373h536q-2 17-28 17H36Q10 390 8 373Z" fill="url(#steel)"/>
+    <path d="M230 373h90q0 8-12 8h-66q-12 0-12-8" fill="#90a5c1"/>
+    <rect x="453" y="110" width="179" height="320" rx="31" fill="#152744" stroke="#526785" stroke-width="2"/>
+    <rect x="450" y="187" width="4" height="40" rx="2" fill="#344b6f"/>
+    <rect x="632" y="225" width="4" height="28" rx="2" fill="#344b6f"/>
+    <use href="#display" transform="translate(461 118) scale(.90556 .84444)"/>
+    <circle cx="542.5" cy="131" r="4.5" fill="#1b2c51"/>
+  </g>
+  <circle cx="262" cy="321" r="15" stroke="#fff" stroke-width="1.5" opacity=".65"/>
+  <path d="m262 320 10 31 6-10 10 10 5-5-10-10 10-6Z" fill="#fff" stroke="#173670" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M290 230h188" stroke="#fff" stroke-width="4" stroke-dasharray="4 10" stroke-linecap="round"/>
+  <circle cx="290" cy="230" r="5" fill="#fff"/><circle cx="478" cy="230" r="5" fill="#fff"/>
+  <g filter="url(#small)">
+    <circle cx="384" cy="230" r="49" fill="#fff"/>
+    <circle cx="384" cy="230" r="43" fill="url(#seal)"/>
+    <path d="M370 228v-9a14 14 0 0 1 28 0v9" stroke="#fff" stroke-width="5"/>
+    <rect x="363" y="224" width="42" height="30" rx="7" fill="white"/>
+    <circle cx="384" cy="237" r="4.6" fill="#245fd7"/>
+    <path d="M384 237v7" stroke="#245fd7" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>
