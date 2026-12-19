@@ -2,6 +2,11 @@
 
 RemotePocket lets you control mobile devices from a web browser. The current version supports Android and includes a Python server, a web console and an Android app. Use it on devices you own or have permission to manage.
 
+## Developer guides (Italian)
+
+- [How RemotePocket connects Android to the browser](docs/architettura-connessioni.it.md) follows a session from login to remote control and explains the roles of HTTPS, WSS, WebRTC and TURN.
+- [Near-real-time streaming in RemotePocket](docs/streaming-near-real-time.it.md) explains the current JPEG frame rate and latency limits and outlines a proposed WebRTC video mode.
+
 ## What you need
 
 - Python 3.12 for the server.
@@ -78,8 +83,10 @@ On Windows, use `.\gradlew.bat :app:installDebug`. Open **RemotePocket Agent** o
 2. In the Android app, check the server URL, then enter a device name, the pairing code and a device password of at least 8 characters.
 3. Pair the device, then tap **Accessibilità** in the app and enable **RemotePocket – Controllo remoto** in Android settings.
 4. Connection is **on demand by default**. Open the Android app and choose **Connetti** when prompted to make the device available for support. You can also configure SMS reception and/or Telegram notification access: in the console, use **Attiva tramite SMS o Telegram**, copy the signed command and send it to the device. Alternatively enable **Mantieni connessione al server** for continuous availability.
-5. In the console's end-to-end settings, save the full device fingerprint shown in the Android app. Compare it through the phone or a trusted channel.
-6. Wait for the device to appear online, enter its device password and choose **Apri sessione**. For a new browser, compare its fingerprint on both ends and approve it locally in Android. Screens and controls start after the encrypted channel is verified.
+5. In **Dispositivi**, choose **Autorizza questo browser** on the phone's card. Copy the full device fingerprint from **Identità e console autorizzate** in the Android app and save it in the browser.
+6. When the device is online, enter its device password and choose **Apri sessione**. Keep the app open. Compare both fingerprints on the phone and computer, then approve on Android if both match. Screens and controls start after the encrypted channel is verified.
+
+**Using another PC or browser?** Sign in to the same account, find the existing device and repeat steps 5 and 6. You can authorize several browsers and use one session at a time. Pairing again creates a second device card and clears the phone's previous browser approvals.
 
 For SMS, send the copied text unchanged as an actual SMS to the device's SIM number. For Telegram, send it to the account used on that Android device; Telegram must produce a notification containing the command. The console generates the message for manual delivery. It does not send it automatically. An offline device is normal while the agent waits locally.
 

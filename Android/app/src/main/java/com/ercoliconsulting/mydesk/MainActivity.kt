@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -51,7 +52,18 @@ class MainActivity : Activity() {
         showOptions(savedInstanceState?.getBoolean("options") == true)
         findViewById<View>(R.id.screen_warning).visible(Build.VERSION.SDK_INT < 30)
         click(R.id.accessibility) { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
-        click(R.id.pair_again) { editPairing(true) }
+        click(R.id.pair_again) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.pair_again_title)
+                .setMessage(R.string.pair_again_warning)
+                .setNegativeButton(R.string.pair_keep) { _, _ ->
+                    val guide = findViewById<View>(R.id.browser_guide)
+                    val identity = findViewById<View>(R.id.identity)
+                    identity.requestRectangleOnScreen(Rect(0, 0, identity.width, guide.bottom - identity.top), true)
+                }
+                .setPositiveButton(R.string.pair_replace) { _, _ -> editPairing(true) }
+                .show()
+        }
         click(R.id.pair_removed) { editPairing(true) }
         click(R.id.cancel_pair) { editPairing(false) }
         click(R.id.pause) { AgentController.pause(this) }
@@ -83,7 +95,7 @@ class MainActivity : Activity() {
         click(R.id.remove) {
             AlertDialog.Builder(this).setMessage(R.string.remove_confirmation)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
+                .setPositiveButton(R.string.remove_configuration) { _, _ ->
                     AgentController.clear(this)
                     editPairing(false)
                     showOptions(false)
@@ -283,24 +295,79 @@ class MainActivity : Activity() {
 
     private fun renderIdentity(config: DeviceConfig?) {
         if (config == null) return
-        val identity = findViewById<TextView>(R.id.identity)
-        val consoles = findViewById<TextView>(R.id.consoles)
+        val dashboard = findViewById<View>(R.id.dashboard)
+        val consoles = findViewById<LinearLayout>(R.id.consoles)
         val info = findViewById<TextView>(R.id.console_info)
         val revoke = findViewById<View>(R.id.revoke)
         try {
-            identity.text = E2eeIdentityStore(config.deviceId).fingerprint.chunked(4).joinToString(" ")
-            val trusted = E2eeTrustStore(this, config.deviceId).fingerprints()
+            dashboard.showDeviceFingerprint(E2eeIdentityStore(config.deviceId).fingerprint)
+            val trusted = E2eeTrustStore(this, config.deviceId).browsers()
             info.visible(trusted.isEmpty())
             info.setText(R.string.e2ee_no_console)
             consoles.visible(trusted.isNotEmpty())
-            consoles.text = trusted.joinToString("\n\n") { it.chunked(4).joinToString(" ") }
+            if (consoles.tag != (config.deviceId to trusted)) {
+                consoles.removeAllViews()
+                for (browser in trusted) addBrowserRow(consoles, config.deviceId, browser)
+                consoles.tag = config.deviceId to trusted
+            }
             revoke.visible(trusted.isNotEmpty())
         } catch (_: Exception) {
-            identity.setText(R.string.e2ee_identity_unavailable)
+            dashboard.showDeviceFingerprint(null)
             consoles.visible(false)
             info.visible(false)
             revoke.visible(true)
         }
+    }
+
+    private fun addBrowserRow(parent: LinearLayout, deviceId: String, browser: E2eeTrustStore.Browser) {
+        val row = layoutInflater.inflate(R.layout.browser_row, parent, false)
+        val fingerprint = browser.fingerprint.chunked(4).joinToString(" ")
+        val title = browser.name.ifEmpty { getString(R.string.browser_default, browser.fingerprint.take(8)) }
+        row.findViewById<TextView>(R.id.browser_title).text = title
+        row.findViewById<TextView>(R.id.browser_fingerprint).text = fingerprint
+        row.findViewById<Button>(R.id.browser_rename).apply {
+            contentDescription = "$text $title"
+            setOnClickListener {
+                val form = layoutInflater.inflate(R.layout.browser_name, parent, false)
+                val input = form.findViewById<EditText>(R.id.browser_name)
+                input.setText(browser.name)
+                val inset = (24 * resources.displayMetrics.density).toInt()
+                form.setPadding(inset, 0, inset, 0)
+                AlertDialog.Builder(this@MainActivity).setTitle(title).setView(form)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.browser_save) { _, _ ->
+                        updateBrowser(deviceId) {
+                            E2eeTrustStore(this@MainActivity, deviceId).rename(browser.fingerprint, input.text.toString())
+                        }
+                    }.show()
+            }
+        }
+        row.findViewById<Button>(R.id.browser_revoke).apply {
+            contentDescription = "$text $title"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(getString(R.string.browser_revoke_title, title))
+                    .setMessage(getString(R.string.browser_revoke_message, fingerprint))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.browser_revoke) { _, _ ->
+                        updateBrowser(deviceId) {
+                            AgentController.revokeBrowser(this@MainActivity, deviceId, browser.fingerprint)
+                        }
+                    }.show()
+            }
+        }
+        parent.addView(row)
+    }
+
+    private fun updateBrowser(deviceId: String, change: () -> Unit) {
+        val config = DeviceConfigStore(this).load() ?: return
+        if (config.deviceId != deviceId) return
+        try {
+            change()
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.browser_change_error, Toast.LENGTH_LONG).show()
+        }
+        renderIdentity(config)
     }
 
     private fun renderConsent(request: E2eeConsentController.Request?) {
@@ -310,8 +377,8 @@ class MainActivity : Activity() {
         dismissConsentDialog()
         dismissConnectionDialog()
         consentDialogId = request.id
-        val dialog = SupportDialog.consent(this, request) { approved ->
-            E2eeConsentController.respond(request.id, approved)
+        val dialog = SupportDialog.consent(this, request) { approved, name ->
+            E2eeConsentController.respond(request.id, approved, name)
         }
         consentDialog = dialog
         dialog.setOnDismissListener {

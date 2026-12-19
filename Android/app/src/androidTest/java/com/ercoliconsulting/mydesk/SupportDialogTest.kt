@@ -55,7 +55,7 @@ class SupportDialogTest : InstrumentationTestCase() {
         val request = E2eeConsentController.Request("request", "session", browser, phone)
         var accepted: Boolean? = null
         instrumentation.runOnMainSync {
-            val dialog = SupportDialog.consent(activity, request) { accepted = it }
+            val dialog = SupportDialog.consent(activity, request) { ok, _ -> accepted = ok }
             dialog.show()
             for ((id, hash) in listOf(R.id.browser_fingerprint to browser, R.id.device_fingerprint to phone)) {
                 val text = dialog.findViewById<TextView>(id).text.toString()
@@ -69,14 +69,29 @@ class SupportDialogTest : InstrumentationTestCase() {
         assertEquals(false, accepted)
     }
 
+    fun testOnlyApprovalReturnsBrowserName() {
+        val request = E2eeConsentController.Request("request", "session", "a".repeat(64), "b".repeat(64))
+        val decisions = mutableListOf<Pair<Boolean, String>>()
+        for (action in listOf(R.id.decline, R.id.confirm)) {
+            instrumentation.runOnMainSync {
+                val dialog = SupportDialog.consent(activity, request) { ok, name -> decisions.add(ok to name) }
+                dialog.show()
+                dialog.findViewById<TextView>(R.id.browser_name).text = "  PC ufficio  "
+                dialog.findViewById<View>(action).performClick()
+            }
+            instrumentation.waitForIdleSync()
+        }
+        assertEquals(listOf(false to "", true to "PC ufficio"), decisions)
+    }
+
     fun testExpiredRequestClosesWithoutApproval() {
         val closed = CountDownLatch(1)
         var accepted: Boolean? = null
         instrumentation.runOnMainSync {
             val request = E2eeConsentController.Request("expired", "session", "a".repeat(64), "b".repeat(64),
                 expiresAt = SystemClock.elapsedRealtime() - 1)
-            SupportDialog.consent(activity, request) {
-                accepted = it
+            SupportDialog.consent(activity, request) { ok, _ ->
+                accepted = ok
                 closed.countDown()
             }.show()
         }

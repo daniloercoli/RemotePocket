@@ -105,23 +105,33 @@ On confirmation, **Dispositivo rimosso dalla console** replaces the dashboard. T
 
 The app generates a P-256 signing identity locally in Android Keystore. Its
 private key is never sent to the server. In **Identità e console autorizzate**,
-read the phone's full SHA-256 fingerprint and compare/copy it to the device pin
-in the browser console through a trusted channel. Do not take this fingerprint
-from an unverified message relayed by the server.
+tap **Copia impronta** (app 0.3.5+) to copy the phone's 64-character SHA-256
+fingerprint without spaces. You can paste it into a private message to yourself
+and copy it from the computer. The app only writes to the clipboard.
+On the new PC or browser, sign in to the same account, open **Dispositivi** and
+choose **Autorizza questo browser** on the existing phone's card. Paste the
+fingerprint, compare it with the phone and save it. When the phone is online,
+enter the device password and choose **Apri sessione**.
 
 When a new browser requests a session, open the Android app to see **Verifica
-le impronte**. Compare every group under **Console** and **Questo dispositivo**
-with the corresponding browser and pinned phone fingerprints. Approve only
-if both match. The 90-second countdown continues across rotation and app
-switches. Rejecting, cancelling or letting the request expire denies the
+le impronte**. Compare every group under **Browser** and **Questo dispositivo**
+with the corresponding browser and pinned phone fingerprints. Optionally enter
+a local name such as “PC ufficio”. Approve only if both match. The 90-second
+countdown continues across rotation and app switches. Rejecting, cancelling
+or letting the request expire denies the
 session. No screenshots or input are enabled while approval is pending.
 Previously approved browser keys can reconnect without repeating local approval.
 Changing browser/profile, clearing its storage or recovering an account does not
 recreate endpoint trust.
 
-Use **Revoca tutte le console** on Android to remove local approvals and end
-remote control. Removing the device configuration also deletes its local signing
-identity. A new pairing therefore requires a new comparison and approval.
+From Android app 0.3.4, **Browser autorizzati** lists each approved browser with
+its full fingerprint. Use **Rinomina** to change its local name or **Revoca** to
+remove just that browser and end its session if active. Existing approvals
+survive the update. **Revoca tutte le console** removes all approvals and ends
+remote control. To add another browser, keep the current pairing. If you tap
+**Associa di nuovo**, **Mostra istruzioni** takes you back to the fingerprint.
+Completing a replacement pairing creates a new card in the console, replaces
+the phone's signing identity and clears all previous browser approvals.
 
 Signed WebRTC descriptions bind the endpoint identities to the native DTLS
 DataChannel. Screenshots and commands use that channel; WSS carries signaling,

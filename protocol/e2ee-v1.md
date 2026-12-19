@@ -112,6 +112,18 @@ queue budget; they do not intentionally send partial frames. The receiver checks
 the assembled header and JPEG limits before rendering. DTLS supplies encryption,
 integrity and record replay protection; no second custom content cipher is used.
 
+For each frame, after reassembly, validation and handoff to the viewer,
+the browser returns `{"type":"frame_ack","sessionId":"…","seq":1,"frameId":1}`
+on the same DataChannel. This confirms receipt, before any guarantee of display.
+Receipts share the input sequence and never dispatch actions or count against
+the user command rate. They never travel over the signaling WebSocket.
+
+While waiting for a receipt Android keeps only the newest complete capture.
+Frame IDs can skip. Every send requires a drained local channel. After the first
+frame, sending resumes only on receipt of the exact outstanding ID. This rule
+applies even when delivery takes many seconds. Closing the session discards the
+pending capture.
+
 ## Readiness, lease and termination
 
 Each endpoint sends `{"type":"e2ee_ready","sessionId":"..."}` only after

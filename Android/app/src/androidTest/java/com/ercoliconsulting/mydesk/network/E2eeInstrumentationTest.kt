@@ -35,13 +35,16 @@ class E2eeInstrumentationTest : InstrumentationTestCase() {
         instrumentation.runOnMainSync {
             var oldDecision: Boolean? = null
             var newDecision: Boolean? = null
-            E2eeConsentController.request("ses_old", "a".repeat(64), "d".repeat(64)) { oldDecision = it }
+            E2eeConsentController.request("ses_old", "a".repeat(64), "d".repeat(64)) { ok, _ -> oldDecision = ok }
             val oldId = E2eeConsentController.pending!!.id
-            E2eeConsentController.request("ses_new", "b".repeat(64), "d".repeat(64)) { newDecision = it }
+            E2eeConsentController.request("ses_new", "b".repeat(64), "d".repeat(64)) { ok, name ->
+                newDecision = ok
+                assertEquals("Ufficio", name)
+            }
             assertEquals(false, oldDecision)
             E2eeConsentController.respond(oldId, true)
             assertNull(newDecision)
-            E2eeConsentController.respond(E2eeConsentController.pending!!.id, true)
+            E2eeConsentController.respond(E2eeConsentController.pending!!.id, true, "Ufficio")
             assertEquals(true, newDecision)
             assertNull(E2eeConsentController.pending)
         }
@@ -59,6 +62,33 @@ class E2eeInstrumentationTest : InstrumentationTestCase() {
             trust.revokeAll()
             assertFalse(trust.isTrusted(identity.publicKey))
         } finally { trust.revokeAll(); identity.delete() }
+    }
+
+    fun testBrowsersSurviveUpgradeAndOnlySelectedApprovalIsRevoked() {
+        val device = "instrumentation-" + UUID.randomUUID()
+        val first = E2eeIdentityStore(device + "-a")
+        val second = E2eeIdentityStore(device + "-b")
+        val context = instrumentation.targetContext
+        val trust = E2eeTrustStore(context, device)
+        try {
+            // Version 0.3.3 only stored the fingerprint and public key.
+            context.getSharedPreferences("remotepocket_e2ee_trust_$device", 0).edit()
+                .putString(first.fingerprint, first.publicKey).commit()
+            assertEquals("", trust.browsers().single().name)
+            trust.approve(second.publicKey, "  Ufficio  ")
+            trust.rename(first.fingerprint, "Casa")
+            val reopened = E2eeTrustStore(context, device)
+            assertEquals(setOf("Casa", "Ufficio"), reopened.browsers().map { it.name }.toSet())
+            assertTrue(reopened.isTrusted(first.publicKey) && reopened.isTrusted(second.publicKey))
+            reopened.revoke(first.fingerprint)
+            assertFalse(trust.isTrusted(first.publicKey))
+            assertTrue(trust.isTrusted(second.publicKey))
+            assertEquals("Ufficio", trust.browsers().single().name)
+            trust.approve(first.publicKey)
+            assertEquals("", trust.browsers().first { it.fingerprint == first.fingerprint }.name)
+            trust.revokeAll()
+            assertTrue(trust.browsers().isEmpty())
+        } finally { trust.revokeAll(); first.delete(); second.delete() }
     }
 
     fun testAndroidKeystoreIdentitySignsBoundTranscript() {

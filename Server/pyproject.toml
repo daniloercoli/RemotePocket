@@ -52,7 +52,10 @@ pythonpath = ["."]
 addopts = "--basetemp=.pytest_tmp"
 
 [tool.setuptools.package-data]
-app = ["static/*.html", "static/*.css", "static/*.js", "static/*.svg"]
+app = [
+    "static/*.html", "static/*.css", "static/*.js", "static/*.svg",
+    "static/*.png", "static/*.webmanifest",
+]
 
 [build-system]
 requires = ["setuptools>=77"]

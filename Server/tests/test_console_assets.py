@@ -1,4 +1,5 @@
 from html.parser import HTMLParser
+from struct import unpack
 
 
 class ConsoleAssets(HTMLParser):
@@ -34,3 +35,30 @@ def test_console_assets_are_compatible_with_csp(client):
     assert "style-src 'self'" in policy
     assert "img-src 'self' blob:" in policy
     assert "unsafe-inline" not in policy
+
+
+def test_mobile_console_installation(client):
+    manifest = client.get("/console.webmanifest")
+    assert manifest.headers["content-type"].startswith("application/manifest+json")
+    config = manifest.json()
+    assert config["display"] == "standalone"
+    assert config["scope"] == "/"
+    assert config["start_url"] == "/app/devices"
+    assert client.get(config["start_url"]).status_code == 200
+    sizes = {icon["sizes"] for icon in config["icons"]}
+    assert {"192x192", "512x512"} <= sizes
+    for icon in [*config["icons"], {"src": "/static/console-180.png", "sizes": "180x180"}]:
+        png = client.get(icon["src"])
+        assert png.headers["content-type"] == "image/png"
+        width, height = unpack(">II", png.content[16:24])
+        assert icon["sizes"] == f"{width}x{height}"
+    worker = client.get("/mobile-worker.js")
+    assert worker.status_code == 200
+    assert "javascript" in worker.headers["content-type"]
+    assert "no-store" in worker.headers["cache-control"]
+    assert "caches.open" not in worker.text
+    for asset in [
+        "mobile.js", "mobile-player.js", "mobile-passwords.js",
+        "mobile-device-passwords.js", "mobile.css",
+    ]:
+        assert client.get("/static/" + asset).status_code == 200

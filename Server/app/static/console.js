@@ -183,7 +183,7 @@ function clearCredentials(message = "Accedi nuovamente.", {automatic = false, pr
   $("pairingCode").textContent = "Nessun codice generato.";
   $("connectionBadge").textContent = "non connesso";
   $("connectionBadge").className = "status";
-  for (const id of ["username", "password", "email", "loginCode", "textInput", "deviceSearch"]) $(id).value = "";
+  for (const id of ["username", "password", "email", "loginCode", "textInput", "deviceSearch", "deviceStatus"]) $(id).value = "";
   $("mfaLogin").hidden = true;
   if (typeof clearAccountState === "function") clearAccountState({preserveRecovery: automatic});
   updateUI("signedOut", {message, automatic});
@@ -223,19 +223,22 @@ async function discardTokens(data) {
   catch { console.error("Revoca della sessione obsoleta non confermata."); }
 }
 
-async function acceptAuthentication(data, epoch) {
+async function acceptAuthentication(data, epoch, passwordOffer = null) {
   if (epoch !== state.authEpoch) { await discardTokens(data); return false; }
   if (data.mfa_required) {
     state.challenge = data.challenge_token;
+    passwordOffer?.waitForFactor(state.challenge);
     $("mfaLogin").hidden = false;
     $("loginCode").focus();
     $("password").value = "";
     updateUI("challenge");
     return false;
   }
+  const offer = passwordOffer || (state.challenge && globalThis.RemotePocketPasswords?.resume(state.challenge));
   clearCredentials();
   saveTokens(data);
   updateUI("authenticated");
+  if (state.token && offer) offer.save();
   const acceptedEpoch = state.authEpoch;
   connectConsoleWs();
   await refreshDevices();
@@ -259,7 +262,7 @@ async function registerAccount(credentials) {
   return login("/api/auth/login", credentials);
 }
 
-async function login(endpoint, credentials) {
+async function login(endpoint, credentials, passwordOffer = null) {
   credentials ??= {username: $("username").value, password: $("password").value,
     ...(endpoint.endsWith("bootstrap") && $("email").value ? {email: $("email").value} : {})};
   clearCredentials();
@@ -269,7 +272,7 @@ async function login(endpoint, credentials) {
     if (data.verification_required) {
       return epoch === state.authEpoch && verificationPending(credentials.email);
     }
-    return await acceptAuthentication(data, epoch);
+    return await acceptAuthentication(data, epoch, passwordOffer);
   } catch (error) {
     if (epoch === state.authEpoch && error.code === "email_verification_required") {
       return verificationPending(credentials.username.includes("@") ? credentials.username : "");
@@ -416,7 +419,12 @@ function handleWsMessage(message) {
     state.sessions.get(message.sessionId)?.e2ee?.acknowledgeLease(message.leaseSeconds);
   } else if (message.type === "session_end") {
     closeSession(message.sessionId);
-    log(message.reason === "device_deleted" ? "Sessione chiusa per eliminazione del dispositivo." : `Sessione chiusa: ${message.reason}`);
+    const reasons = {
+      device_deleted: "Sessione chiusa per eliminazione del dispositivo.",
+      console_trust_revoked: "Accesso revocato sul telefono. Alla prossima sessione dovrai approvare di nuovo il browser.",
+      console_not_approved: "Browser non approvato. Riapri la sessione con l’app Android in primo piano.",
+    };
+    log(Object.hasOwn(reasons, message.reason) ? reasons[message.reason] : `Sessione chiusa: ${message.reason}`);
   } else if (message.type === "session_error" || message.type === "error_event") {
     forgetDeviceAuth(message.deviceId);
     if (message.sessionId) closeSession(message.sessionId);
@@ -445,7 +453,14 @@ async function beginSessionE2ee(session, settings, pending) {
       iceServers: settings.iceServers, iceTransportPolicy: settings.iceTransportPolicy, leaseSeconds: settings.leaseSeconds,
       onSignal: message => current() && sendWs(message), onControl: message => current() && sendWs(message),
       onFrame: packet => {if (current()) handleBinaryMessage(packet, session.sessionId);},
-      onReady: () => {if (current()) {clearVerificationNotice(session); showSession(); updateUI("sessionsChanged"); log("Sessione end-to-end verificata e pronta.");}},
+      onReady: () => {
+        if (!current()) return;
+        clearVerificationNotice(session);
+        showSession();
+        updateUI("sessionsChanged");
+        log("Sessione end-to-end verificata e pronta.");
+        globalThis.RemotePocketDevicePasswords?.verified(pending, session);
+      },
       onClose: failed});
     updateUI("sessionsChanged");
     await session.e2ee.start();
@@ -515,9 +530,50 @@ function e2eeAccountId() {
   throw new Error("Accedi nuovamente per usare l’identità end-to-end del browser.");
 }
 
+function toggleBrowserSetup(card, open) {
+  const button = card.querySelector("[data-authorize]");
+  const panel = card.querySelector("[data-e2ee-panel]");
+  button.setAttribute("aria-expanded", String(open));
+  panel.hidden = !open;
+  if (open && card.querySelector("[data-e2ee-phone]").hidden) {
+    card.querySelector("[data-e2ee-pin]").focus();
+  }
+}
+
+function readPhoneFingerprint(value) {
+  // Plain text from messaging apps can retain invisible formatting marks.
+  // Strip only known separators. Never extract a substring from a longer message.
+  if (value.length > 4096) throw new Error("Testo troppo lungo. Incolla solo l’impronta del telefono.");
+  const text = value.replace(/[\u00ad\u061c\u200b-\u200f\u202a-\u202c\u2060\u2066-\u2069]/g, "");
+  return RemotePocketE2EE.normalizeFingerprint(text);
+}
+
+function previewPhoneFingerprint(card) {
+  const input = card.querySelector("[data-e2ee-pin]");
+  const status = card.querySelector("[data-e2ee-status]");
+  input.removeAttribute("aria-invalid");
+  status.textContent = "";
+  if (!input.value) return;
+  try {
+    const pin = readPhoneFingerprint(input.value);
+    // Display the exact value that will be saved, in four rows like the Android dialog.
+    input.value = pin.match(/.{16}/g).map(row => row.match(/.{4}/g).join(" ")).join("\n");
+    status.textContent = "64 di 64 caratteri. Confronta tutti i gruppi con il telefono prima di salvare.";
+  } catch (error) {
+    input.setAttribute("aria-invalid", "true");
+    status.textContent = error.message;
+  }
+}
+
 function showSavedFingerprint(card, pin) {
   card.querySelector("[data-e2ee-saved]").textContent = RemotePocketE2EE.formatFingerprint(pin);
+  card.querySelector(".device-fingerprints").hidden = false;
   card.querySelector("[data-e2ee-phone]").hidden = false;
+  card.querySelector("[data-authorize]").textContent = "Gestisci questo browser";
+  card.querySelector("[data-e2ee-edit]").hidden = false;
+  card.querySelector("[data-e2ee-editor]").hidden = true;
+  card.querySelector("[data-e2ee-edit]").setAttribute("aria-expanded", "false");
+  card.querySelector("[data-e2ee-intro]").textContent = "Per autorizzare il browser, apri una sessione e conferma sul telefono se richiesto. Gli altri browser resteranno autorizzati.";
   card.querySelector("[data-e2ee-input-label]").textContent = "Nuova impronta del telefono";
   card.querySelector("[data-e2ee-pin]").placeholder = "";
 }
@@ -543,7 +599,7 @@ async function saveDeviceTrust(deviceId, card) {
   const ownerId = e2eeAccountId();
   const input = card.querySelector("[data-e2ee-pin]");
   const value = input.value;
-  const pin = RemotePocketE2EE.normalizeFingerprint(value);
+  const pin = readPhoneFingerprint(value);
   const previous = await RemotePocketE2EE.getPin(ownerId, deviceId);
   if (epoch !== state.authEpoch || !state.token) return;
   if (previous && previous !== pin) {
@@ -564,6 +620,10 @@ async function saveDeviceTrust(deviceId, card) {
   showSavedFingerprint(card, pin);
   if (input.value === value) input.value = "";
   card.querySelector("[data-e2ee-status]").textContent = "Impronta salvata in questo browser.";
+  if (!card.querySelector("[data-e2ee-panel]").hidden) {
+    if (card.querySelector("[data-start]").disabled) card.querySelector("[data-e2ee-next]").focus();
+    else card.querySelector("[data-password]").focus();
+  }
 }
 
 function removeDevice(deviceId) {
@@ -628,6 +688,25 @@ function renderDevices(devices) {
       item.dataset.id = device.id;
       item.innerHTML = `<div class="device-heading"><span class="feature-icon"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg></span><div><h3></h3><span class="status"></span></div></div>
         <p data-mode></p>
+        <div class="browser-setup">
+          <button type="button" data-authorize aria-expanded="false" aria-controls="browser-${escapeHtml(device.id)}">Autorizza questo browser</button>
+          <div class="stack" id="browser-${escapeHtml(device.id)}" data-e2ee-panel hidden>
+            <p data-e2ee-intro>Usa questo telefono anche da un altro browser. Non serve un nuovo codice e gli altri browser restano autorizzati.</p>
+            <div class="device-fingerprints" hidden>
+              <label data-e2ee-phone hidden>Impronta salvata del telefono<output class="mono" data-e2ee-saved></output></label>
+              <label>Impronta di questo browser<output class="mono" data-e2ee-browser>Inizializzazione in corso…</output></label>
+            </div>
+            <button type="button" data-e2ee-edit aria-expanded="false" hidden>Modifica impronta del telefono</button>
+            <div class="stack" data-e2ee-editor>
+              <p><strong>Verifica il telefono</strong>Nell’app Android apri «Identità e console autorizzate» e tocca «Copia impronta». Incolla qui solo l’impronta. Gli spazi sono ammessi.</p>
+              <label><span data-e2ee-input-label>Impronta del telefono</span><textarea data-e2ee-pin class="mono" rows="4" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pin-status-${escapeHtml(device.id)}" placeholder="Incolla i 64 caratteri"></textarea></label>
+              <button type="button" data-e2ee-save="${escapeHtml(device.id)}">Salva l’impronta verificata</button>
+            </div>
+            <p data-e2ee-status id="pin-status-${escapeHtml(device.id)}" role="status"></p>
+            <p data-e2ee-next tabindex="-1"><strong>Apri una sessione</strong><span data-e2ee-availability></span> Inserisci la password del dispositivo qui sotto e scegli «Apri sessione».</p>
+            <p><strong>Approva su Android</strong>Tieni aperta l’app. Se compare «Verifica le impronte», confronta entrambe le impronte per intero e approva solo se coincidono.</p>
+          </div>
+        </div>
         <div class="device-actions"><label>Password dispositivo<input type="password" autocomplete="off" data-password="${escapeHtml(device.id)}" maxlength="200" placeholder="Password scelta nell’app Android" /></label>
         <button data-start="${escapeHtml(device.id)}">Apri sessione</button>
         <button data-wake="${escapeHtml(device.id)}">Attiva tramite SMS o Telegram</button></div>
@@ -644,24 +723,9 @@ function renderDevices(devices) {
           </div>
           <pre></pre>
           <button type="button" class="danger" data-delete-device="${escapeHtml(device.id)}">Elimina dispositivo</button>
-        </details>
-        <details data-e2ee-panel><summary>Autorizzazione end-to-end di questo browser</summary>
-          <div class="stack">
-            <p class="field-help">Verifica l’impronta in «Identità e console autorizzate» nell’app Android. Non copiarla da un messaggio del server.</p>
-            <label><span data-e2ee-input-label>Impronta del telefono</span><input data-e2ee-pin autocomplete="off" spellcheck="false" maxlength="95" placeholder="64 caratteri esadecimali" /></label>
-            <button type="button" data-e2ee-save="${escapeHtml(device.id)}">Salva l’impronta verificata</button>
-            <p data-e2ee-status role="status"></p>
-            <div class="device-fingerprints">
-              <label data-e2ee-phone hidden>Impronta salvata del telefono<output class="mono" data-e2ee-saved></output></label>
-              <label>Impronta di questo browser<output class="mono" data-e2ee-browser>Non ancora inizializzata</output></label>
-            </div>
-            <p class="field-help">Alla prima sessione confronta entrambe le impronte sul telefono e nel browser. Approva solo se coincidono.</p>
-          </div>
         </details><p data-error role="status"></p>`;
       item.querySelector("[data-name]").value = device.name;
-      item.querySelector("[data-e2ee-pin]").oninput = () => {
-        item.querySelector("[data-e2ee-status]").textContent = "";
-      };
+      item.querySelector("[data-e2ee-pin]").oninput = () => previewPhoneFingerprint(item);
       if (!device.revoked_at) loadDeviceTrust(device.id, item);
     }
     item.querySelector("h3").textContent = device.name;
@@ -677,7 +741,10 @@ function renderDevices(devices) {
     item.querySelector("[data-wake]").disabled = !device.wake_configured || !!device.revoked_at || state.pendingWakes.has(device.id);
     const wakePanel = item.querySelector("[data-wake-panel]");
     item.querySelector(".device-actions").hidden = !!device.revoked_at;
-    item.querySelector("[data-e2ee-panel]").hidden = !!device.revoked_at;
+    item.querySelector(".browser-setup").hidden = !!device.revoked_at;
+    item.querySelector("[data-e2ee-availability]").textContent = device.status === "in_session"
+      ? "Prima chiudi la sessione già aperta su questo telefono."
+      : device.status === "online" ? "Il telefono è online." : "Sul telefono tocca «Connetti» e attendi che sia online.";
     if (device.revoked_at) {
       const edit = item.querySelector("[data-edit-device]");
       if (!edit.hidden) item.querySelector("[data-device-settings]").open = true;
@@ -704,6 +771,7 @@ function renderDevices(devices) {
     existing.delete(device.id);
   }
   for (const node of existing.values()) node.remove();
+  globalThis.RemotePocketDevicePasswords?.refresh();
   updateUI("devicesChanged");
 }
 
@@ -797,9 +865,10 @@ async function startDeviceSession(deviceId, field) {
     field.value = "";
     throw new Error("Per aprire una sessione usa la console su HTTPS o localhost.");
   }
+  const pending = {ws: state.ws, epoch: state.authEpoch, clientNonce: DeviceAuth.nonce(), key: null};
+  globalThis.RemotePocketDevicePasswords?.capture(deviceId, field, pending);
   const bytes = new TextEncoder().encode(field.value);
   field.value = "";
-  const pending = {ws: state.ws, epoch: state.authEpoch, clientNonce: DeviceAuth.nonce(), key: null};
   state.pendingDevices.add(deviceId);
   state.pendingDeviceAuth.set(deviceId, pending);
   pending.timer = setTimeout(() => failDeviceAuth(deviceId, pending, "Autenticazione scaduta. Riprova."), 60000);
@@ -810,7 +879,11 @@ async function startDeviceSession(deviceId, field) {
       RemotePocketE2EE.identity(ownerId), RemotePocketE2EE.getPin(ownerId, deviceId),
     ]);
     if (!deviceAuthIsCurrent(deviceId, pending)) return;
-    if (!pin) throw new Error("Apri l’autorizzazione end-to-end del dispositivo e salva l’impronta mostrata dall’app Android.");
+    if (!pin) {
+      const card = field.closest?.(".device-card");
+      if (card) toggleBrowserSetup(card, true);
+      throw new Error("Per autorizzare questo browser salva prima l’impronta del telefono. Non serve un nuovo codice.");
+    }
     pending.e2eeIdentity = identity;
     pending.devicePin = pin;
     const key = await DeviceAuth.importPassword(bytes);
@@ -1012,6 +1085,23 @@ $("pairingButton").onclick = async () => {
 $("refreshButton").onclick = () => refreshDevices().catch((error) => log(error.message));
 
 $("devices").onclick = async (event) => {
+  if (event.target.dataset.authorize !== undefined) {
+    const card = event.target.closest(".device-card");
+    toggleBrowserSetup(card, card.querySelector("[data-e2ee-panel]").hidden);
+    return;
+  }
+  if (event.target.dataset.e2eeEdit !== undefined) {
+    const card = event.target.closest(".device-card");
+    const editor = card.querySelector("[data-e2ee-editor]");
+    editor.hidden = !editor.hidden;
+    event.target.setAttribute("aria-expanded", String(!editor.hidden));
+    if (editor.hidden) card.querySelector("[data-e2ee-status]").textContent = "";
+    else {
+      previewPhoneFingerprint(card);
+      card.querySelector("[data-e2ee-pin]").focus();
+    }
+    return;
+  }
   const deleteId = event.target.dataset.deleteDevice;
   if (deleteId) return deleteDevice(deleteId, event.target);
   const trustId = event.target.dataset.e2eeSave;

@@ -60,9 +60,14 @@ const RemotePocketE2EE = (() => {
 
   function normalizeFingerprint(value) {
     if (typeof value !== "string") throw new Error("Inserisci l’impronta mostrata dall’app Android.");
-    const result = value.replace(/[\s:-]/g, "").toLowerCase();
-    if (!/^[a-f0-9]{64}$/.test(result)) throw new Error("L’impronta deve contenere 64 caratteri esadecimali.");
-    return result;
+    const result = value.replace(/[\s:-]/g, "");
+    if (!result) throw new Error("Incolla l’impronta del telefono.");
+    if (/[^0-9a-fA-F]/.test(result)) {
+      throw new Error("Sono ammessi solo numeri da 0 a 9 e lettere da A a F. Copia solo l’impronta, senza nome, data o ora.");
+    }
+    if (result.length < 64) throw new Error("Impronta incompleta (" + result.length + " di 64 caratteri). Ricopiala per intero dal telefono.");
+    if (result.length > 64) throw new Error("Hai inserito " + result.length + " caratteri invece di 64. Svuota il campo e incolla una sola impronta.");
+    return result.toLowerCase();
   }
 
   function formatFingerprint(value) {
@@ -394,18 +399,22 @@ const RemotePocketE2EE = (() => {
       return this.ready && !this.closed ? path : null;
     }
 
+    #sendChannelMessage(message) {
+      if (this.channel.bufferedAmount > 256 * 1024 || this.seq >= Number.MAX_SAFE_INTEGER) throw new Error("Canale di controllo congestionato. Riapri la sessione.");
+      const payload = JSON.stringify({...message, seq: this.seq + 1});
+      const bytes = new TextEncoder().encode(payload).length;
+      if (bytes > 64 * 1024) throw new Error("Comando troppo grande.");
+      this.channel.send(payload);
+      this.sentBytes += bytes;
+      this.seq++;
+    }
+
     sendInput(message) {
       try {
         this.ensureLive();
         if (!this.ready || this.channel?.readyState !== "open" || message.sessionId !== this.sessionId ||
             !["input_tap", "input_swipe", "input_text", "input_global_action"].includes(message.type)) return false;
-        if (this.channel.bufferedAmount > 256 * 1024 || this.seq >= Number.MAX_SAFE_INTEGER) throw new Error("Canale di controllo congestionato. Riapri la sessione.");
-        const payload = JSON.stringify({...message, seq: this.seq + 1});
-        const bytes = new TextEncoder().encode(payload).length;
-        if (bytes > 64 * 1024) throw new Error("Comando troppo grande.");
-        this.channel.send(payload);
-        this.sentBytes += bytes;
-        this.seq++;
+        this.#sendChannelMessage(message);
         return true;
       } catch (error) {this.close(error.message); return false;}
     }
@@ -438,6 +447,9 @@ const RemotePocketE2EE = (() => {
       this.frame = null;
       this.lastFrameId = frameId;
       this.onFrame?.(packet);
+      if (this.ready && !this.closed) {
+        this.#sendChannelMessage({type: "frame_ack", sessionId: this.sessionId, frameId});
+      }
     }
 
     close(reason) {

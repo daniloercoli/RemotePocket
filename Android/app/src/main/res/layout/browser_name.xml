@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/Block">
+    <TextView style="@style/Body.Label"
+        android:labelFor="@+id/browser_name"
+        android:text="@string/browser_name" />
+    <EditText style="@style/Field"
+        android:id="@id/browser_name"
+        android:hint="@string/browser_example"
+        android:importantForAutofill="no"
+        android:saveEnabled="false"
+        android:inputType="textCapSentences"
+        android:imeOptions="actionDone"
+        android:maxLength="40" />
+</LinearLayout>

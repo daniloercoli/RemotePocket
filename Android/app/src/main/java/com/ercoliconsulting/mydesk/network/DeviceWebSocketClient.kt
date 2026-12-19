@@ -2,7 +2,6 @@ package com.ercoliconsulting.mydesk.network
 
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import com.ercoliconsulting.mydesk.AgentController
 import com.ercoliconsulting.mydesk.BuildConfig
 import com.ercoliconsulting.mydesk.accessibility.MyDeskAccessibilityService
@@ -24,8 +23,6 @@ class DeviceWebSocketClient(
     private var webSocket: WebSocket? = null
     private val connection = DeviceConnectionState(config.deviceId)
     private var shouldReconnect = true
-    private var frameCount = 0L
-    private var lastFrameTimeMs = 0L
     private var secureSession: E2eeRemoteSession? = null
 
     fun connect() {
@@ -73,17 +70,6 @@ class DeviceWebSocketClient(
         val peer = secureSession ?: return
         if (peer.sessionId != sessionId || !peer.isAuthenticated()) return
         peer.sendFrame(frameId, payload.toByteArray())
-
-        val frameTime = SystemClock.elapsedRealtime()
-        if (lastFrameTimeMs == 0L) lastFrameTimeMs = frameTime
-        frameCount++
-        val elapsed = frameTime - lastFrameTimeMs
-        if (elapsed >= 1_000L) {
-            val fps = frameCount * 1000.0 / elapsed
-            android.util.Log.d("Streaming", "Enqueued FPS: ${"%.1f".format(fps)}, frameId: $frameId")
-            lastFrameTimeMs = frameTime
-            frameCount = 0
-        }
     }
 
     private val listener = object : WebSocketListener() {
@@ -192,6 +178,12 @@ class DeviceWebSocketClient(
             "e2ee_signal" -> secureSession?.acceptOffer(message)
             "heartbeat_ack" -> secureSession?.renewLease(message)
             // Screen data and input_* are never accepted over WSS, including from the relay.
+        }
+    }
+
+    fun browserRevoked(deviceId: String, fingerprint: String) {
+        if (config.deviceId == deviceId && secureSession?.approvedBrowser == fingerprint) {
+            closeSecureSession("console_trust_revoked", notifyServer = true)
         }
     }
 

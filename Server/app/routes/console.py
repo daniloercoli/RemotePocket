@@ -37,6 +37,19 @@ def android_qr(request: Request):
     return Response(content=download.qr, media_type="image/svg+xml")
 
 
+@router.get("/console.webmanifest", include_in_schema=False)
+def mobile_manifest():
+    manifest = Path(__file__).resolve().parents[1] / "static" / "console.webmanifest"
+    return FileResponse(manifest, media_type="application/manifest+json")
+
+
+@router.get("/mobile-worker.js", include_in_schema=False)
+def mobile_worker():
+    # Serve at the root so an installed console can start directly at /app/devices.
+    script = Path(__file__).resolve().parents[1] / "static" / "mobile-worker.js"
+    return FileResponse(script, media_type="text/javascript")
+
+
 @router.get("/", include_in_schema=False)
 @router.get("/login", include_in_schema=False)
 @router.get("/register", include_in_schema=False)

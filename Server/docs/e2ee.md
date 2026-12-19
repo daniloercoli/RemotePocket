@@ -13,22 +13,29 @@ is deferred until E2EE has completed field validation.
 
 1. Pair Android with the account using the existing pairing code and device password.
 2. Open the Android app and read its **device identity fingerprint**.
-3. In the console's device card, open the end-to-end settings, compare/copy that
-   entire fingerprint and save it. Obtain it from the phone or a trusted channel,
-   rather than from an unverified server message.
-4. Open a session with the device password. For a new browser, Android requests
-   local approval. Compare the **browser fingerprint** displayed on both ends
-   before approving. Keep the Android app visible during this first approval.
+3. In **Dispositivi**, choose **Autorizza questo browser** on the phone's card.
+   Save the entire phone fingerprint obtained from the phone or a trusted channel.
+4. Choose **Apri sessione** with the device password while the phone is online.
+   Keep Android open. Check that the **browser fingerprint** and **phone
+   fingerprint** each match the corresponding value on both ends before approving.
 5. Screen images and control become available after authenticated negotiation.
    Later sessions from the approved browser need no repeat association.
+
+## Authorize another browser
+
+Sign in to the same account on the new PC or browser and repeat steps 2–4 on
+the existing card. No new pairing code is needed. Several browsers can stay
+approved, with one remote session at a time per phone.
 
 Each browser profile/account has its own identity in IndexedDB. Device pins are
 local to that profile/account. Android generates its identity in Keystore and
 keeps browser approvals locally. Private identity keys never go to the backend.
 
-Clearing browser data or reinstalling the app requires association again. Email
-account recovery does not recreate E2EE trust. On Android, revoke approved
-browsers to require new local approval; revocation stops the current session.
+Clearing browser data requires a new browser approval. Reinstalling the Android
+app and losing the device identity requires a new pairing. Email account
+recovery does not recreate E2EE trust. On Android 0.3.4+, **Browser autorizzati**
+lets you name and revoke browsers individually. Names stay on the phone.
+Revocation ends the selected browser's session and leaves other approvals intact.
 Replacing a device pin is an explicit action and closes affected sessions.
 
 ## Network configuration
@@ -71,7 +78,10 @@ No fallback sends content through the old plaintext path.
 Screens use bounded 16 KiB binary chunks, with one frame under assembly and a
 2 MiB sender queue budget. Input JSON is bounded to 64 KiB and has an increasing
 session sequence. Android validates commands locally; the backend cannot inspect
-their plaintext. Slow links can drop entire screenshots instead of growing queues.
+their plaintext. The browser acknowledges each complete screenshot on the
+same DataChannel. While a frame is in flight only the newest
+pending capture is retained. See the [protocol](../../protocol/e2ee-v1.md#data-channel)
+for compatibility with older clients.
 
 ## Verification
 

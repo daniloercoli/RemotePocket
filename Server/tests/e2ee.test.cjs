@@ -312,8 +312,39 @@ test("screen chunks reassemble within one authenticated session and release thei
   assert.deepEqual(Buffer.from(app.frames[0]), packet);
   assert.equal(app.session.frame, null);
   assert.equal(app.session.receivedBytes, packet.length + 2 * 16);
+  assert.deepEqual(channel.sent, [{type: "frame_ack", sessionId: "ses_test", frameId: 1, seq: 1}]);
   assert.equal(app.session.sendInput({type: "input_text", sessionId: "ses_test", text: "caffè ☕"}), true);
-  assert.equal(app.session.sentBytes, Buffer.byteLength(JSON.stringify(channel.sent[0])));
+  assert.equal(app.session.sentBytes, channel.sent.reduce((total, message) => total + Buffer.byteLength(JSON.stringify(message)), 0));
+});
+
+test("frame receipts follow complete delivery and share the ordered input sequence", async () => {
+  const app = await negotiatingSession(); await app.open();
+  const channel = app.native.peers[0].channel, sessionId = "ses_test";
+  const packet = framePacket();
+  const action = {type: "input_global_action", sessionId, action: "BACK"};
+  assert.equal(app.session.sendInput({type: "frame_ack", sessionId, frameId: 1}), false);
+  assert.equal(app.session.sendInput(action), true);
+  channel.deliver(chunk(packet, 1, 0, 20));
+  assert.equal(channel.sent.length, 1);
+  channel.deliver(chunk(packet, 1, 20));
+  channel.deliver(chunk(framePacket(15), 15));
+  assert.equal(app.frames.length, 2);
+  assert.equal(app.session.sendInput(action), true);
+  assert.deepEqual(channel.sent, [
+    {...action, seq: 1},
+    {type: "frame_ack", sessionId, frameId: 1, seq: 2},
+    {type: "frame_ack", sessionId, frameId: 15, seq: 3},
+    {...action, seq: 4},
+  ]);
+});
+
+test("closing the session during frame delivery suppresses the receipt", async () => {
+  const app = await negotiatingSession(); await app.open();
+  const channel = app.native.peers[0].channel;
+  app.session.onFrame = () => app.session.close();
+  channel.deliver(chunk(framePacket()));
+  assert.equal(app.session.closed, true);
+  assert.equal(channel.sent.length, 0);
 });
 
 for (const corruption of ["magic", "gap", "context", "oversized", "duplicate", "text"]) {
@@ -329,6 +360,7 @@ for (const corruption of ["magic", "gap", "context", "oversized", "duplicate", "
     app.native.peers[0].channel.deliver(data);
     assert.equal(app.session.closed, true);
     assert.equal(app.frames.length, corruption === "duplicate" ? 1 : 0);
+    assert.equal(app.native.peers[0].channel.sent.length, app.frames.length);
   });
 }
 

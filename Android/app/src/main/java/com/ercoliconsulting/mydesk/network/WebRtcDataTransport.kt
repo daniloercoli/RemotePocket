@@ -168,8 +168,9 @@ internal class WebRtcDataTransport(
         }
     }
 
-    fun canSend(bytes: Int): Boolean = !closed && !failureQueued.get() && opened && bytes in 1..MAX_FRAME_BYTES &&
-        channel?.state() == DataChannel.State.OPEN && (channel?.bufferedAmount() ?: Long.MAX_VALUE) + bytes <= MAX_BUFFER_BYTES
+    fun canStartFrame(bytes: Int): Boolean = !closed && !failureQueued.get() && opened &&
+        bytes in 1..E2eeProtocol.BUFFER_BYTES && channel?.state() == DataChannel.State.OPEN &&
+        channel?.bufferedAmount() == 0L
 
     fun sendBinary(bytes: ByteArray): Boolean = !closed && !failureQueued.get() && opened && channel?.state() == DataChannel.State.OPEN &&
         channel?.send(DataChannel.Buffer(ByteBuffer.wrap(bytes), true)) == true
@@ -194,8 +195,6 @@ internal class WebRtcDataTransport(
 
     companion object {
         const val MAX_INPUT_BYTES = 65_536
-        const val MAX_FRAME_BYTES = 8 * 1024 * 1024
-        const val MAX_BUFFER_BYTES = 2L * 1024 * 1024
         private var initialized = false
         @Synchronized private fun initialize(context: Context) {
             if (initialized) return

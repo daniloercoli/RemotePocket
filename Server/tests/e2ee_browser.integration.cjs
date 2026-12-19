@@ -158,15 +158,17 @@ async function main() {
     assert.deepEqual(await consolePage.evaluate(() => frames[0]), sentPacket);
     assert.equal(await consolePage.evaluate(() => session.sendInput({type: "input_text", sessionId: "ses_native", text: "caffè ☕"})), true);
     assert.equal(await consolePage.evaluate(() => session.sendInput({type: "input_global_action", sessionId: "ses_native", action: "BACK"})), true);
-    await phonePage.waitForFunction(() => receivedInputs.length === 2);
+    await phonePage.waitForFunction(() => receivedInputs.length === 3);
     const inputs = await phonePage.evaluate(() => receivedInputs);
     const counters = await consolePage.evaluate(() => [session.receivedBytes, session.sentBytes]);
     assert.equal(counters[0], sentPacket.length + Math.ceil(sentPacket.length / 200) * 16);
     assert.equal(counters[1], inputs.reduce((total, input) => total + Buffer.byteLength(JSON.stringify(input)), 0));
-    assert.deepEqual(inputs.map(message => message.seq), [1, 2]);
-    assert.equal(inputs[0].text, "caffè ☕");
-    assert.equal(await consolePage.evaluate(() => controls.some(message => message.type.startsWith("input_"))), false);
-    results.push("native browser-browser DTLS/SCTP delivers real JPEG fragments and sequenced controls");
+    assert.deepEqual(inputs.map(message => message.seq), [1, 2, 3]);
+    assert.deepEqual(inputs[0], {type: "frame_ack", sessionId: "ses_native", frameId: 1, seq: 1});
+    assert.equal(inputs[1].text, "caffè ☕");
+    assert.equal(inputs[2].action, "BACK");
+    assert.equal(await consolePage.evaluate(() => controls.some(message => message.type === "frame_ack" || message.type.startsWith("input_"))), false);
+    results.push("native browser-browser DTLS/SCTP delivers JPEG fragments, a receipt and sequenced controls");
 
     for (const mode of ["tampered-sdp", "wrong-pin"]) {
       assert.equal((await negotiate(`ses_${mode.replaceAll("-", "_")}`, mode)).accepted, false);

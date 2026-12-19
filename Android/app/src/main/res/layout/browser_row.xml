@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Block"
+    android:layout_marginTop="14dp">
+    <TextView style="@style/Body.Label"
+        android:id="@+id/browser_title"
+        android:drawableStart="@drawable/ic_monitor"
+        android:drawablePadding="8dp"
+        android:gravity="center_vertical"
+        android:layout_marginTop="0dp" />
+    <TextView style="@style/Body.Fingerprint"
+        android:id="@+id/browser_fingerprint"
+        android:textDirection="ltr" />
+    <LinearLayout style="@style/Block" android:orientation="horizontal">
+        <Button style="@style/Action"
+            android:id="@+id/browser_rename"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/browser_rename" />
+        <Button style="@style/Action.Danger"
+            android:id="@+id/browser_revoke"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="@string/browser_revoke" />
+    </LinearLayout>
+</LinearLayout>

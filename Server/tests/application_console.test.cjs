@@ -284,7 +284,33 @@ test('a verification fragment requires explicit confirmation or can be replaced'
   assert.equal(a.requests.length, 0);
 });
 
-test('the waiting session shows the full browser fingerprint only until verification', async () => {
+test('the pairing warning links to existing devices without creating a code', async () => {
+  const a = app(); await tick();
+  a.run('state.token = "local-owner"');
+  await a.navigate('/app');
+  a.$('deviceSearch').value = 'unrelated';
+  a.$('deviceStatus').value = 'online';
+  a.run(`
+    for (const listener of document.listeners.get('click')) {
+      listener({target: document.querySelector('[data-pairing]'), button: 0, preventDefault() {}});
+    }
+  `);
+  assert.equal(a.$('pairingDialog').open, true);
+  assert.ok(a.$('pairingDialog').querySelector('.notice.warning'));
+  a.run(`
+    for (const listener of document.listeners.get('click')) {
+      listener({target: $('pairingDialog').querySelector('a[href="/app/devices"]'), button: 0, preventDefault() {}});
+    }
+  `);
+  await tick();
+  assert.equal(a.location.pathname, '/app/devices');
+  assert.equal(a.$('pairingDialog').open, false);
+  assert.equal(a.$('deviceSearch').value, '');
+  assert.equal(a.$('deviceStatus').value, '');
+  assert.deepEqual(a.requests.map(item => item.url), ['/api/devices']);
+});
+
+test('the waiting session shows both full fingerprints only until verification', async () => {
   const a = app(); await tick();
   a.run(fs.readFileSync(path.join(__dirname, '../app/static/e2ee.js'), 'utf8'));
   await a.run(`
@@ -298,6 +324,7 @@ test('the waiting session shows the full browser fingerprint only until verifica
   `);
   const waiting = a.$('screenEmpty');
   assert.equal(waiting.querySelector('code').textContent, Array(16).fill('abcd').join(' '));
+  assert.equal(waiting.querySelectorAll('code')[1].textContent, Array(16).fill('1234').join(' '));
   assert.equal(a.$('connectionStats').hidden, false);
   assert.equal(a.$('connectionEncryption').textContent, 'In verifica');
   assert.equal(a.$('connectionRoute').textContent, '—');

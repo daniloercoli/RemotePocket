@@ -5,12 +5,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>RemotePocket — Free, private remote support for Android</title>
-    <meta name="description" content="Help your family with their Android phones from a browser they approve. Our free service includes end-to-end encryption for screen images and remote controls.">
+    <meta name="description" content="Help family members with their Android devices from a computer, iPhone or Android phone. Free browser-based support with end-to-end encryption for screen and controls.">
     <meta name="theme-color" content="#f3f8ff">
     <link rel="alternate" hreflang="en" href="https://remotepocket.ercoliconsulting.eu/">
     <link rel="alternate" hreflang="it" href="https://remotepocket.ercoliconsulting.eu/it/">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23275fc4'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='Arial,sans-serif' font-size='31' font-weight='700' letter-spacing='-2' fill='%23ffffff'%3ERP%3C/text%3E%3C/svg%3E">
-    <link rel="stylesheet" href="styles.css?v=privacy">
+    <link rel="stylesheet" href="styles.css?v=mobile-036">
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -36,12 +36,13 @@
           <div>
             <p class="eyebrow">Remote support for Android</p>
             <h1 id="headline">Remote support.<br><span>Free. Simple. Yours.</span></h1>
-            <p class="lead">Help a family member from your computer. The session is encrypted between their phone and the browser you approve together, so you can see their screen without sharing it with us.</p>
+            <p class="lead">Help a family member from your computer, iPhone or Android phone. End-to-end encryption lets you see their screen without sharing it with us.</p>
             <div class="actions">
               <a class="button primary" href="https://app.remotepocket.ercoliconsulting.eu/register">Start for free <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
               <a class="button secondary" href="https://app.remotepocket.ercoliconsulting.eu/download/RemotePocket.apk" aria-describedby="service-availability"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg> Download for Android</a>
             </div>
-            <p id="service-availability" class="fine">Android APK. Screen sharing requires Android 11 or later.</p>
+            <p id="service-availability" class="fine">Install the APK on the device receiving help. Screen sharing requires Android 11 or later.</p>
+            <a class="text-link mobile-link" href="#mobile"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg> How to help from your phone <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
           </div>
           <figure class="illustration">
             <img src="connection.svg" width="680" height="464" alt="The same screen on Android and in the approved browser, linked by a lock.">
@@ -76,9 +77,9 @@
             <p class="eyebrow">How it works</p>
             <h2>Set it up together.</h2>
             <ol class="steps">
-              <li><h3>Create a free account</h3><p>Confirm your email within 10 minutes. Choose “Associa dispositivo” in the console to get a pairing code.</p></li>
-              <li><h3>Pair the phone and browser</h3><p>Install the Android app, enter the code and choose a device password. Check the security fingerprints together and approve the browser on the phone.</p></li>
-              <li><h3>Help from anywhere</h3><p>When the phone is online, enter the device password. From the approved browser you can tap, swipe and type without asking for approval again.</p></li>
+              <li><h3>Create a free account</h3><p>Confirm your email within 10 minutes. On the console overview, select “Associa dispositivo” to get a pairing code.</p></li>
+              <li><h3>Pair the phone once</h3><p>Install the app on the Android device receiving help. Enter the code and choose a device password. Check the fingerprints together and approve the browser on the phone.</p></li>
+              <li><h3>Start a session</h3><p>When the phone is online and unlocked, use its password in the approved browser. You can tap, swipe and type remotely.</p></li>
             </ol>
             <a class="text-link" href="security.html#identity-check">How to check fingerprints <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
           </div>
@@ -91,37 +92,66 @@
             <label for="preview-devices">Devices</label>
             <input type="radio" name="preview" id="preview-activity">
             <label for="preview-activity">Activity</label>
-            <a class="preview session" href="screenshots/session.webp">
+            <div class="preview session">
               <picture>
-                <source media="(max-width: 34rem)" srcset="screenshots/session-mobile.webp" width="800" height="1428">
-                <img src="screenshots/session.webp" width="2640" height="1956" loading="lazy" alt="Mum’s Galaxy in a direct session with end-to-end encryption active.">
+                <source media="(max-width: 34rem)" srcset="screenshots/session-mobile.webp?v=mobile-036" width="800" height="1428">
+                <img src="screenshots/session.webp?v=mobile-036" width="2640" height="1956" loading="lazy" alt="A direct session with Mum’s Galaxy.">
               </picture>
-              <span>Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></span>
-            </a>
-            <a class="preview overview" href="screenshots/overview.webp">
+              <a class="wide-shot" href="screenshots/session.webp?v=mobile-036" aria-label="Enlarge Session">Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+              <a class="small-shot" href="screenshots/session-mobile.webp?v=mobile-036" aria-label="Enlarge Session">Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+            </div>
+            <div class="preview overview">
               <picture>
-                <source media="(max-width: 34rem)" srcset="screenshots/overview-mobile.webp" width="800" height="1336">
-                <img src="screenshots/overview.webp" width="2640" height="1956" loading="lazy" alt="Two devices online and one offline in Luca’s account.">
+                <source media="(max-width: 34rem)" srcset="screenshots/overview-mobile.webp?v=mobile-036" width="800" height="1336">
+                <img src="screenshots/overview.webp?v=mobile-036" width="2640" height="1956" loading="lazy" alt="Two devices online and one offline in Luca’s account.">
               </picture>
-              <span>Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></span>
-            </a>
-            <a class="preview devices" href="screenshots/devices.webp">
+              <a class="wide-shot" href="screenshots/overview.webp?v=mobile-036" aria-label="Enlarge Overview">Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+              <a class="small-shot" href="screenshots/overview-mobile.webp?v=mobile-036" aria-label="Enlarge Overview">Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+            </div>
+            <div class="preview devices">
               <picture>
-                <source media="(max-width: 34rem)" srcset="screenshots/devices-mobile.webp" width="800" height="1336">
-                <img src="screenshots/devices.webp" width="2640" height="1956" loading="lazy" alt="Options to start a session or wake up a phone by SMS or Telegram.">
+                <source media="(max-width: 34rem)" srcset="screenshots/devices-mobile.webp?v=mobile-036" width="800" height="1336">
+                <img src="screenshots/devices.webp?v=mobile-036" width="2640" height="1956" loading="lazy" alt="Options to start a session or wake up a phone by SMS or Telegram.">
               </picture>
-              <span>Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></span>
-            </a>
-            <a class="preview activity" href="screenshots/activity.webp">
+              <a class="wide-shot" href="screenshots/devices.webp?v=mobile-036" aria-label="Enlarge Devices">Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+              <a class="small-shot" href="screenshots/devices-mobile.webp?v=mobile-036" aria-label="Enlarge Devices">Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+            </div>
+            <div class="preview activity">
               <picture>
-                <source media="(max-width: 34rem)" srcset="screenshots/activity-mobile.webp" width="800" height="1336">
-                <img src="screenshots/activity.webp" width="2640" height="1956" loading="lazy" alt="A sample history of connections and support sessions.">
+                <source media="(max-width: 34rem)" srcset="screenshots/activity-mobile.webp?v=mobile-036" width="800" height="1336">
+                <img src="screenshots/activity.webp?v=mobile-036" width="2640" height="1956" loading="lazy" alt="A sample history of connections and support sessions.">
               </picture>
-              <span>Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></span>
-            </a>
+              <a class="wide-shot" href="screenshots/activity.webp?v=mobile-036" aria-label="Enlarge Activity">Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+              <a class="small-shot" href="screenshots/activity-mobile.webp?v=mobile-036" aria-label="Enlarge Activity">Enlarge <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
+            </div>
             <p>Sample data · Italian interface</p>
           </div>
         </div>
+      </section>
+
+      <section id="mobile" class="wrap band split mobile-console" aria-labelledby="mobile-title">
+        <div>
+          <p class="eyebrow">Mobile console</p>
+          <h2 id="mobile-title">Help from your phone, too.</h2>
+          <p class="lead">Open the console on your iPhone or Android phone. Tap and swipe on the remote screen, pinch to zoom or use your keyboard to type.</p>
+          <div class="answers">
+            <details><summary>How do I add the console to my home screen?</summary>
+              <p>Open the <a href="https://app.remotepocket.ercoliconsulting.eu/login">sign-in page</a> on your phone and tap “Installa la console”. On iPhone, open the page in Safari, tap Share and choose Add to Home Screen. You can also keep using the browser.</p>
+            </details>
+            <details><summary>How do I connect to a device I already paired?</summary>
+              <p>Sign in to the same account. Under “Dispositivi”, find the phone and select “Autorizza questo browser”. Your existing pairing and browser approvals stay in place. <a href="security.html#identity-check">How to check fingerprints</a>.</p>
+            </details>
+            <details><summary>Can I save passwords on my phone?</summary>
+              <p>Yes. You can keep your account password and each device password as separate entries in your phone’s password manager. <a href="security.html#passwords">How to save and reuse passwords</a>.</p>
+            </details>
+          </div>
+          <a class="button primary" href="https://app.remotepocket.ercoliconsulting.eu/app/devices">Open the console <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+        </div>
+        <figure class="phone-pair">
+          <a href="screenshots/devices-mobile.webp?v=mobile-036"><img width="800" height="1336" loading="lazy" src="screenshots/devices-mobile.webp?v=mobile-036" alt="Enlarge the device card with browser approval and password controls."></a>
+          <a href="screenshots/session-mobile.webp?v=mobile-036"><img width="800" height="1428" loading="lazy" src="screenshots/session-mobile.webp?v=mobile-036" alt="Enlarge the full-screen session with touch controls and keyboard."></a>
+          <figcaption>Mobile console with sample data · Italian interface</figcaption>
+        </figure>
       </section>
 
       <section class="wrap band split story" id="security">
@@ -148,7 +178,8 @@
           </div>
           <div class="answers">
             <details><summary>Is the service really free?</summary><p>Yes. You can use our hosted service for free, subject to capacity and session limits. Every session includes end-to-end encryption.</p></details>
-            <details><summary>Which phones are supported?</summary><p>Screen sharing requires an unlocked phone or tablet running Android 11 or later with internet access. Some apps block screen capture. iPhone support is planned.</p></details>
+            <details><summary>Can I use an iPhone?</summary><p>Yes. You can <a href="#mobile">give support from your iPhone’s browser</a>. The device receiving help must be an unlocked, online phone or tablet running Android 11 or later. Some apps block screen sharing.</p></details>
+            <details><summary>How do I add a second browser?</summary><p>Sign in to the same account, open “Dispositivi” and choose “Autorizza questo browser” on the existing device card. <a href="security.html#identity-check">Check the fingerprints together</a>. You don’t need a new pairing code.</p></details>
             <details id="on-demand"><summary>Can I wake a phone by SMS or Telegram?</summary><p>Yes, if you’ve set this up in the Android app. Send the message prepared by the console or tap “Connetti” on the phone. Access still requires the device password and an approved browser. <a href="security.html#on-demand">How activation works</a>.</p></details>
             <details><summary>What can RemotePocket see?</summary><p>We manage accounts, paired devices and activity history. Screen images and controls stay encrypted even if they pass through our server. <a href="security.html#privacy">See what data we handle</a>.</p></details>
             <details><summary>Already have an account?</summary><p><a href="https://app.remotepocket.ercoliconsulting.eu/login">Sign in</a> with your username or verified email and your account password. Starting a session also requires the device password.</p></details>

@@ -12,17 +12,17 @@ internal class SupportDialog private constructor(
     context: Context,
     layout: Int,
     private val expiresAt: Long?,
-    onDecision: (Boolean) -> Unit,
+    onDecision: SupportDialog.(Boolean) -> Unit,
 ) : Dialog(context, R.style.SupportDialogTheme) {
     init {
         setContentView(layout)
         setCanceledOnTouchOutside(true)
-        setOnCancelListener { onDecision(false) }
+        setOnCancelListener { onDecision(this, false) }
         findViewById<View>(R.id.decline).setOnClickListener { cancel() }
         findViewById<View>(R.id.confirm).setOnClickListener {
             if (isShowing) {
                 dismiss()
-                onDecision(true)
+                onDecision(this, true)
             }
         }
     }
@@ -56,13 +56,16 @@ internal class SupportDialog private constructor(
 
     companion object {
         fun connection(context: Context, server: String, onDecision: (Boolean) -> Unit) =
-            SupportDialog(context, R.layout.dialog_connection, null, onDecision).apply {
+            SupportDialog(context, R.layout.dialog_connection, null, { onDecision(it) }).apply {
                 setTitle(R.string.connect_on_open_title)
                 findViewById<TextView>(R.id.connection_address).text = server
             }
 
-        fun consent(context: Context, request: E2eeConsentController.Request, onDecision: (Boolean) -> Unit) =
-            SupportDialog(context, R.layout.dialog_consent, request.expiresAt, onDecision).apply {
+        fun consent(context: Context, request: E2eeConsentController.Request, onDecision: (Boolean, String) -> Unit) =
+            SupportDialog(context, R.layout.dialog_consent, request.expiresAt) { approved ->
+                val name = if (approved) findViewById<TextView>(R.id.browser_name).text.toString().trim() else ""
+                onDecision(approved, name)
+            }.apply {
                 setTitle(R.string.e2ee_approve_title)
                 findViewById<TextView>(R.id.browser_fingerprint).text = formatFingerprint(request.browserFingerprint)
                 findViewById<TextView>(R.id.device_fingerprint).text = formatFingerprint(request.deviceFingerprint)

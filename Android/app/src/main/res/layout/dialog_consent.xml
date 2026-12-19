@@ -41,6 +41,7 @@
         <TextView style="@style/Body.Fingerprint.Dialog"
             android:id="@id/device_fingerprint"
             android:textDirection="ltr" />
+        <include layout="@layout/browser_name" />
         <TextView style="@style/Body"
             android:id="@+id/time_remaining"
             android:layout_width="wrap_content"

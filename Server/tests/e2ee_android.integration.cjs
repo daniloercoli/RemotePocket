@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const {spawn, execFileSync} = require("node:child_process");
-const {chromium} = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
+const {chromium, devices} = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
+const mobile = process.env.E2EE_TEST_MOBILE === "1";
 
 const root = path.resolve(__dirname, "../..");
 const lab = path.join(root, ".e2ee-lab", `android-${Date.now()}`);
@@ -59,7 +60,22 @@ async function post(url, body, token) {
     // production browsers keep their defaults and use configured STUN/TURN.
     browser = await chromium.launch({headless: true, ...(fs.existsSync(chromePath) ? {executablePath: chromePath} : {}),
       args: ["--no-sandbox", "--disable-features=WebRtcHideLocalIpsWithMdns"]});
-    page = await browser.newPage();
+    page = await browser.newPage(mobile ? devices["Pixel 5"] : {});
+    if (mobile) {
+      // Only the OS chooser is simulated. The app, challenge and secure session are real.
+      await page.addInitScript(expected => {
+        window.testOffers = [];
+        window.PasswordCredential = class {
+          constructor({id, password}) {this.id = id; this.password = password;}
+        };
+        Object.defineProperty(navigator, "credentials", {value: {
+          async store(credential) {
+            const session = state.sessions.get(state.activeSessionId);
+            testOffers.push({matched: credential.password === expected, alias: credential.id, verified: !!session?.e2ee?.ready});
+          },
+        }});
+      }, devicePassword);
+    }
     const pageErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));
     const websocketTypes = [];
@@ -101,25 +117,73 @@ async function post(url, body, token) {
       .split(/\r?\n/).find(line => line.includes("topResumedActivity")) || "";
     await until(() => resumedActivity().includes("com.android.settings"), 5000);
     const sessionStartedAt = Date.now();
-    await page.evaluate(async ({ownerId, deviceId, deviceFingerprint, devicePassword}) => {
-      await RemotePocketE2EE.pinDevice(ownerId, deviceId, deviceFingerprint);
-      await startDeviceSession(deviceId, {value: devicePassword});
-    }, {ownerId, deviceId, deviceFingerprint, devicePassword});
+    await page.evaluate(({ownerId, deviceId, deviceFingerprint}) =>
+      RemotePocketE2EE.pinDevice(ownerId, deviceId, deviceFingerprint), {ownerId, deviceId, deviceFingerprint});
+    let alias;
+    if (mobile) {
+      await page.locator('.phone-tabs a[href="/app/devices"]').tap({timeout: 5000});
+      const card = page.locator(`.device-card[data-id="${deviceId}"]`);
+      alias = await card.locator(".device-passwords small").textContent({timeout: 5000});
+      await card.locator("[data-password]").fill(devicePassword);
+      await card.locator(".phone-save-password input").check();
+      assert.equal(await page.evaluate(() => testOffers.length), 0);
+      await card.locator("[data-start]").tap({timeout: 5000});
+    } else {
+      await page.evaluate(({deviceId, devicePassword}) =>
+        startDeviceSession(deviceId, {value: devicePassword}), {deviceId, devicePassword});
+    }
     await page.waitForFunction(() => [...state.sessions.values()].some(session => session.e2ee?.ready), null, {timeout: 60000});
     const authenticatedAfterMs = Date.now() - sessionStartedAt;
+    if (mobile) assert.deepEqual(await page.evaluate(() => testOffers), [{matched: true, alias, verified: true}]);
     await until(() => instrumentOutput.includes("E2EE_HARNESS_ACTIVE"), 5000);
     await page.waitForFunction(() => [...state.sessions.values()].some(session => session.frameId > 0 && session.lastFrameUrl), null, {timeout: 30000});
     const firstFrameAfterMs = Date.now() - sessionStartedAt;
-    const stats = await page.evaluate(async () => {
+    // Before the first user command, only frame receipts advance the channel sequence.
+    // A fourth frame proves that Android continued past the initial receipt.
+    await page.waitForFunction(() => [...state.sessions.values()].some(session =>
+      session.e2ee?.seq >= 4 && session.frameId >= 4), null, {timeout: 15000});
+    // Hold one receipt on this disposable peer. Keep the event loop, heartbeats
+    // and screen capture running, then inspect the very next complete frame.
+    const stall = await page.evaluate(async () => {
+      const {e2ee} = [...state.sessions.values()][0];
+      const channel = e2ee.channel, send = channel.send, onFrame = e2ee.onFrame;
+      const receipts = [];
+      try {
+        channel.send = function (payload) {
+          if (JSON.parse(payload).type === "frame_ack") receipts.push(payload);
+          else send.call(this, payload);
+        };
+        await new Promise(resolve => setTimeout(resolve, 10000));
+        if (receipts.length !== 1) throw new Error(`Expected one outstanding receipt, saw ${receipts.length}`);
+        channel.send = send;
+        const held = JSON.parse(receipts[0]).frameId;
+        const resumed = await new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error("No frame after receipt")), 5000);
+          e2ee.onFrame = packet => {
+            onFrame(packet);
+            clearTimeout(timeout);
+            resolve(e2ee.lastFrameId);
+          };
+          send.call(channel, receipts[0]);
+        });
+        return {held, resumed, skipped: resumed - held - 1};
+      } finally {
+        channel.send = send;
+        e2ee.onFrame = onFrame;
+      }
+    });
+    assert.ok(stall.skipped > 0, "Android replayed the next old capture after a ten-second stall");
+    const stats = await page.evaluate(async mobile => {
       const session = [...state.sessions.values()][0];
       const report = await session.e2ee.pc.getStats();
       const transport = [...report.values()].find(item => item.type === "transport");
       const certificates = [...report.values()].filter(item => item.type === "certificate");
-      const result = {sessionId: session.sessionId, frameId: session.frameId, width: session.frameWidth, height: session.frameHeight,
+      const result = {sessionId: session.sessionId, frameId: session.frameId, receipts: session.e2ee.seq, width: session.frameWidth, height: session.frameHeight,
         dtlsState: transport?.dtlsState, certificateCount: certificates.length, dataChannel: session.e2ee.channel.readyState};
-      if (!session.e2ee.sendInput({type: "input_global_action", sessionId: session.sessionId, action: "HOME"})) throw new Error("Input was not sent");
+      if (!mobile && !session.e2ee.sendInput({type: "input_global_action", sessionId: session.sessionId, action: "HOME"})) throw new Error("Input was not sent");
       return result;
-    });
+    }, mobile);
+    if (mobile) await page.locator('.phone-player [data-phone-action="HOME"]').tap({timeout: 5000});
     assert.equal(stats.dtlsState, "connected");
     assert.equal(stats.dataChannel, "open");
     assert.ok(stats.certificateCount >= 2);
@@ -127,7 +191,7 @@ async function post(url, body, token) {
     await until(() => {const activity = resumedActivity(); return activity && !activity.includes("com.android.settings");}, 5000);
     await page.screenshot({path: path.join(lab, "console.png"), fullPage: true});
     assert.ok(websocketTypes.includes("e2ee_signal"));
-    assert.ok(!websocketTypes.some(type => type === "BINARY_CONTENT" || type === "screen_frame" || type?.startsWith("input_")), "Content leaked onto WebSocket");
+    assert.ok(!websocketTypes.some(type => type === "BINARY_CONTENT" || type === "screen_frame" || type === "frame_ack" || type?.startsWith("input_")), "Content leaked onto WebSocket");
     // Drop authorization transport while native DataChannel is still open.
     await page.evaluate(() => {globalThis.e2eeTestPeer = [...state.sessions.values()][0].e2ee; state.ws.close();});
     await page.waitForFunction(() => e2eeTestPeer.closed && e2eeTestPeer.pc.connectionState === "closed");
@@ -135,7 +199,7 @@ async function post(url, body, token) {
     const report = {result: "passed", profile: "rp-e2ee-v1", android: "API 35 emulator x86_64", browser: await browser.version(),
       network: "local host candidates; mDNS disabled only in the emulator harness",
       checks: ["real Android Keystore identity verified by browser", "browser identity approved by explicit test fixture", "signed SDP in both directions", "native DTLS/SCTP connected", "actual Android screenshot received", "HOME input executed on Android through DataChannel", "no screenshot/input payload on WSS", "WSS loss closes E2EE"],
-      timings: {authenticatedAfterMs, firstFrameAfterMs}, stats, pageErrors};
+      timings: {authenticatedAfterMs, firstFrameAfterMs}, stall, stats, pageErrors};
     fs.writeFileSync(path.join(lab, "report.json"), JSON.stringify(report, null, 2));
     console.log(JSON.stringify({...report, artifacts: lab}, null, 2));
   } catch (error) {

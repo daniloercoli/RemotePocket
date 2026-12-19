@@ -21,15 +21,17 @@ Open [the local preview](http://127.0.0.1:8765/). The English pages are at `/` a
 Both languages share the illustration in `dist/connection.svg` and WebP files
 in `dist/screenshots/`. The gallery shows the Italian console with a fictional
 account, devices, events and connection measurements. Each preview links to
-the full desktop screenshot.
+the full screenshot for the layout on display. The mobile console section
+also links directly to the device card and full-screen touch view.
 
 To refresh the gallery, render `Server/app/static/console.html` in a clean local
 browser profile with mock API and WebSocket responses. Capture at 2× resolution.
 Use 1320 × 978 CSS pixels for desktop and 400 × 668 for mobile, scrolling to
-the device list, device card or activity feed as appropriate. For the session
-use 400 × 714 on mobile. Show a simulated verified session with the fictional
-phone screen from the illustration (`#display`). Capture the mobile
-`#connectionStats` element separately for the security pages. Keep the image
+the device list, device card or activity feed as appropriate. Load a fresh
+touch profile with an Android user agent before navigating to the console.
+For the session use 400 × 714 on mobile. Show a simulated verified session with
+the fictional phone screen from the illustration (`#display`). Capture the mobile
+`#connectionStats` element after reducing the full-screen player. Keep image
 dimensions in both languages in sync with the files.
 
 ## Publish

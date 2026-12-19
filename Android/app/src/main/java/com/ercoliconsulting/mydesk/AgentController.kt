@@ -266,6 +266,15 @@ object AgentController {
         refresh(context)
     }
 
+    fun revokeBrowser(context: Context, deviceId: String, fingerprint: String) {
+        if (DeviceConfigStore(context).load()?.deviceId != deviceId) return
+        try {
+            E2eeTrustStore(context, deviceId).revoke(fingerprint)
+        } finally {
+            service?.connection?.client?.browserRevoked(deviceId, fingerprint)
+        }
+    }
+
     fun revokeConsoleTrust(context: Context) {
         service?.stopControl("console_trust_revoked")
         E2eeConsentController.cancel()

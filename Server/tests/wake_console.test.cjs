@@ -9,7 +9,10 @@ function app() {
     constructor() { this.children=[]; this.dataset={}; this.value=''; this.hidden=false; this.fields=new Map(); }
     set textContent(value) { this.text=value; this.children=[]; }
     get textContent() { return this.text || ''; }
-    set innerHTML(value) { this.html=value; this.querySelector('[data-wake-panel]').hidden=true; }
+    set innerHTML(value) {
+      this.html=value;
+      for (const key of ['wake-panel', 'e2ee-panel', 'e2ee-phone', 'e2ee-edit']) this.querySelector('[data-'+key+']').hidden=true;
+    }
     querySelector(selector) { if (!this.fields.has(selector)) this.fields.set(selector,new Element()); return this.fields.get(selector); }
     appendChild(child) { this.children.push(child); }
     insertBefore(child, before) { child.parent=this; this.children=this.children.filter(item=>item!==child); const i=this.children.indexOf(before); this.children.splice(i<0?this.children.length:i,0,child); }
@@ -30,6 +33,118 @@ function app() {
   scope.testCard=card;
   return {scope,card,copied,get,run:code=>vm.runInContext(code,scope)};
 }
+
+test('browser setup opens offline, follows availability and never pairs again', async () => {
+  const a = app();
+  const button = a.card.querySelector('[data-authorize]');
+  const panel = a.card.querySelector('[data-e2ee-panel]');
+  const field = a.card.querySelector('[data-e2ee-pin]');
+  const hint = a.card.querySelector('[data-e2ee-availability]');
+  button.dataset.authorize = '';
+  button.closest = () => a.card;
+  const click = () => a.get('devices').onclick({target: button});
+  const requests = [];
+  a.scope.postJson = url => requests.push(url);
+  assert.match(a.card.html, /Autorizza questo browser/);
+  await click();
+  assert.equal(panel.hidden, false);
+  assert.equal(field.focused, true);
+  assert.match(hint.textContent, /Connetti/);
+  field.value = 'draft';
+  a.run("handleWsMessage({type:'device_changed',device:{...state.devices[0],status:'online'}})");
+  assert.match(hint.textContent, /online/);
+  assert.equal(panel.hidden, false);
+  assert.equal(field.value, 'draft');
+  a.run("handleWsMessage({type:'device_changed',device:{...state.devices[0],status:'in_session'}})");
+  assert.match(hint.textContent, /chiudi/);
+  await click();
+  assert.equal(panel.hidden, true);
+  a.run("handleWsMessage({type:'device_changed',device:{...state.devices[0],status:'revoked',revoked_at:'now'}})");
+  assert.equal(a.card.querySelector('.browser-setup').hidden, true);
+  assert.deepEqual(requests, []);
+});
+
+test('opening a session with no phone pin guides the user to authorization', async () => {
+  const a = app();
+  a.scope.crypto = {subtle: {}};
+  a.scope.TextEncoder = TextEncoder;
+  a.scope.DeviceAuth = {nonce: () => 'nonce'};
+  a.scope.e2eeAccountId = () => 'owner';
+  a.scope.RemotePocketE2EE = {identity: async () => ({}), getPin: async () => null};
+  const field = a.card.querySelector('[data-password]');
+  field.closest = () => a.card;
+  field.value = 'test';
+  await a.run("startDeviceSession('dev_test', testCard.querySelector('[data-password]'))");
+  assert.equal(field.value, '');
+  assert.equal(a.card.querySelector('[data-e2ee-panel]').hidden, false);
+  assert.match(a.card.querySelector('[data-error]').textContent, /Non serve un nuovo codice/);
+  assert.equal(a.run('state.pendingDevices.size'), 0);
+});
+
+test('pasting a complete phone fingerprint shows the value to verify and saves only those 64 digits', async () => {
+  const a = app();
+  const api = vm.runInContext(fs.readFileSync(path.join(__dirname, '../app/static/e2ee.js'), 'utf8') + '\nRemotePocketE2EE', a.scope);
+  const field = a.card.querySelector('[data-e2ee-pin]');
+  const status = a.card.querySelector('[data-e2ee-status]');
+  const pin = '0123456789abcdef'.repeat(4);
+  const formatted = Array(4).fill('0123 4567 89ab cdef').join('\n');
+  const longPaste = pin.toUpperCase().match(/../g).join(' :\u200B ');
+  assert.ok(longPaste.length > 95);
+  assert.match(a.card.html, /<textarea data-e2ee-pin\b/);
+  assert.doesNotMatch(a.card.html, /data-e2ee-pin[^>]*maxlength/);
+  const saved = [];
+  a.scope.e2eeAccountId = () => 'owner';
+  api.getPin = async () => null;
+  api.pinDevice = async (owner, device, value) => saved.push(value);
+  for (const paste of [pin, formatted, longPaste, '\u200e' + formatted + '\u200f',
+    '\u2066' + pin.match(/..../g).join('\u00a0\r\n\u2060') + '\u2069', pin.slice(0, 9) + '\u00ad' + pin.slice(9)]) {
+    field.value = paste;
+    field.oninput();
+    assert.equal(field.value, formatted);
+    assert.match(status.textContent, /64 di 64/);
+    assert.equal(saved.length, 0);
+  }
+  await a.run("saveDeviceTrust('dev_test', testCard)");
+  assert.deepEqual(saved, [pin]);
+  assert.equal(field.value, '');
+  assert.equal(a.card.querySelector('[data-e2ee-saved]').textContent, api.formatFingerprint(pin));
+});
+
+test('partial, ambiguous or non-hex pastes stay editable and cannot replace a trusted phone', async () => {
+  const a = app();
+  const api = vm.runInContext(fs.readFileSync(path.join(__dirname, '../app/static/e2ee.js'), 'utf8') + '\nRemotePocketE2EE', a.scope);
+  a.scope.e2eeAccountId = () => 'owner';
+  const field = a.card.querySelector('[data-e2ee-pin]');
+  const button = a.card.querySelector('[data-e2ee-save]');
+  const status = a.card.querySelector('[data-e2ee-status]');
+  button.dataset.e2eeSave = 'dev_test';
+  button.closest = () => a.card;
+  const pin = 'ab12'.repeat(16);
+  const previous = 'cd34'.repeat(16);
+  let stored = previous;
+  api.getPin = async () => stored;
+  api.pinDevice = async (owner, device, value) => { stored = value; };
+  let confirmations = 0;
+  a.scope.RemotePocketUI = {confirmAction: async () => { confirmations++; return true; }};
+  for (const [paste, message] of [
+    [pin.slice(1), /63 di 64/], [pin + '0', /65 caratteri/], [pin + '\n' + pin, /128 caratteri/],
+    [pin + ' '.repeat(40) + 'ab', /66 caratteri/],
+    ['[14:02, 19/12/2026] Me: ' + pin, /senza nome/], [pin.slice(1) + 'O', /da A a F/],
+    ['\u202e' + pin, /da A a F/], [' '.repeat(4097) + pin, /troppo lungo/],
+  ]) {
+    field.value = paste;
+    field.oninput();
+    assert.match(status.textContent, message);
+    assert.equal(field.value, paste);
+    await a.get('devices').onclick({target: button});
+    assert.match(status.textContent, message);
+    assert.equal(stored, previous);
+    assert.equal(confirmations, 0);
+  }
+  field.value = '';
+  field.oninput();
+  assert.equal(status.textContent, '');
+});
 
 test('phone fingerprint is displayed separately and only replaced after a confirmed save', async () => {
   const a = app();
@@ -55,6 +170,13 @@ test('phone fingerprint is displayed separately and only replaced after a confir
   assert.equal(field.value, '');
   assert.equal(saved.textContent, e2ee.formatFingerprint(first));
   assert.equal(a.card.querySelector('[data-e2ee-phone]').hidden, false);
+  assert.equal(a.card.querySelector('[data-e2ee-editor]').hidden, true);
+  assert.equal(a.card.querySelector('[data-authorize]').textContent, 'Gestisci questo browser');
+  const edit = a.card.querySelector('[data-e2ee-edit]');
+  edit.dataset.e2eeEdit = '';
+  edit.closest = () => a.card;
+  await a.get('devices').onclick({target: edit});
+  assert.equal(a.card.querySelector('[data-e2ee-editor]').hidden, false);
 
   saved.textContent = '';
   await load();

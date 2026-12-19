@@ -29,7 +29,15 @@ internal class E2eeRemoteSession(
     private val iceServers = parseIceServers(start)
     private val relayOnly = start.optString("iceTransportPolicy", "all") == "relay"
     private var transport: WebRtcDataTransport? = null
+    private val frames = ScreenFrameQueue(
+        canStart = { bytes -> isAuthenticated() && transport?.canStartFrame(bytes) == true },
+        write = ::writeFrame,
+    )
+    private var frameCount = 0L
+    private var lastFrameTimeMs = 0L
     private var offerReceived = false
+    var approvedBrowser: String? = null
+        private set
     private var closed = false
     private var lastSequence = 0L
     private var inputWindowStarted = SystemClock.elapsedRealtime()
@@ -85,6 +93,7 @@ internal class E2eeRemoteSession(
                 keyId, nonce, offerHash, sdp), message.getString("signature")))
             fun accepted() {
                 if (!valid()) return
+                approvedBrowser = keyId
                 startPeer(sdp, keyId, nonce, offerHash)
             }
             if (trust.isTrusted(publicKey)) accepted() else {
@@ -93,10 +102,10 @@ internal class E2eeRemoteSession(
                     if (!valid()) return
                     val delay = service.remoteConsentDelayMs()
                     if (delay > 0) { main.postDelayed({ requestWhenQuiescent() }, delay); return }
-                    E2eeConsentController.request(sessionId, keyId, identity.fingerprint) { approved ->
+                    E2eeConsentController.request(sessionId, keyId, identity.fingerprint) { approved, name ->
                         if (!valid()) return@request
                         if (!approved) { fail("console_not_approved"); return@request }
-                        try { trust.approve(publicKey); accepted() }
+                        try { trust.approve(publicKey, name); accepted() }
                         catch (_: Exception) { fail("trust_storage_failed") }
                     }
                 }
@@ -143,6 +152,16 @@ internal class E2eeRemoteSession(
             val sequence = value.toLong()
             require(value.toDouble() == sequence.toDouble() && sequence in 1..9_007_199_254_740_991L && sequence > lastSequence)
             if (lastSequence == 0L) require(sequence == 1L)
+            // Receipts share channel sequencing but never dispatch an accessibility action
+            // or consume the user's input allowance.
+            if (message.getString("type") == "frame_ack") {
+                require(message.keys().asSequence().toSet() == setOf("type", "sessionId", "seq", "frameId"))
+                val frameId = message.get("frameId")
+                require(frameId is Int || frameId is Long)
+                frames.acknowledge(message.getLong("frameId"))
+                lastSequence = sequence
+                return
+            }
             val now = SystemClock.elapsedRealtime()
             if (now - inputWindowStarted >= 1_000L) { inputWindowStarted = now; inputWindowCount = 0 }
             require(++inputWindowCount <= 60)
@@ -188,11 +207,22 @@ internal class E2eeRemoteSession(
     }
 
     fun sendFrame(frameId: Long, packet: ByteArray) {
-        if (!valid() || !ready || packet.size !in 1..E2eeProtocol.MAX_PACKET_BYTES) return
-        val wireSize = E2eeProtocol.wireSize(packet.size)
-        if (wireSize > E2eeProtocol.BUFFER_BYTES || transport?.canSend(wireSize.toInt()) != true) return
+        if (isAuthenticated()) frames.offer(frameId, packet)
+    }
+
+    private fun writeFrame(frameId: Long, packet: ByteArray) {
         for (chunk in E2eeProtocol.chunks(frameId, packet)) {
             if (transport?.sendBinary(chunk) != true) { fail("channel_send_failed"); return }
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (lastFrameTimeMs == 0L) lastFrameTimeMs = now
+        else frameCount++
+        val elapsed = now - lastFrameTimeMs
+        if (elapsed >= 1_000L) {
+            val fps = frameCount * 1000.0 / elapsed
+            android.util.Log.d("Streaming", "Enqueued FPS: ${"%.1f".format(fps)}, frameId: $frameId")
+            lastFrameTimeMs = now
+            frameCount = 0
         }
     }
 
@@ -220,6 +250,7 @@ internal class E2eeRemoteSession(
         if (closed) return
         closed = true
         ready = false
+        frames.close()
         main.removeCallbacksAndMessages(null)
         transport?.close()
         transport = null

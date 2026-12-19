@@ -59,12 +59,25 @@
         <TextView style="@style/Body.Heading"
             android:drawableStart="@drawable/ic_shield"
             android:text="@string/e2ee_identity_title" />
-        <TextView style="@style/Body.Label" android:text="@string/e2ee_device_fingerprint" />
-        <TextView style="@style/Body.Fingerprint" android:id="@+id/identity" />
         <TextView style="@style/Body" android:text="@string/e2ee_identity_guide" />
+        <TextView style="@style/Body.Label" android:text="@string/e2ee_device_fingerprint" />
+        <TextView style="@style/Body.Fingerprint" android:id="@+id/identity"
+            android:saveEnabled="false" android:textDirection="ltr" />
+        <Button style="@style/Action"
+            android:id="@+id/copy_fingerprint"
+            android:layout_width="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="6dp"
+            android:minHeight="48dp"
+            android:drawableStart="@drawable/ic_copy"
+            android:drawablePadding="8dp"
+            android:textSize="14sp"
+            android:text="@string/copy_fingerprint"
+            android:visibility="gone" />
+        <TextView style="@style/Body" android:id="@+id/browser_guide" android:text="@string/browser_guide" />
         <TextView style="@style/Body.Label" android:text="@string/e2ee_trusted_consoles" />
         <TextView style="@style/Body" android:id="@+id/console_info" />
-        <TextView style="@style/Body.Fingerprint" android:id="@+id/consoles" />
+        <LinearLayout style="@style/Block" android:id="@+id/consoles" />
         <Button style="@style/Action.Danger"
             android:id="@+id/revoke"
             android:text="@string/e2ee_revoke_consoles" />

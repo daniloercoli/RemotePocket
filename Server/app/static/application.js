@@ -102,6 +102,7 @@
       renderRecovery(path); document.title = `${$("recoveryTitle").textContent} · RemotePocket`;
     }
     applyAvailability();
+    globalThis.RemotePocketPasswords?.route(path);
     if (focus) {
       const heading = protectedPage ? document.querySelector(`[data-page="${pages.get(path)[0]}"] h1`) : document.querySelector("#authContent > section:not([hidden]) h1");
       if (heading) { heading.tabIndex = -1; heading.focus({preventScroll: true}); }
@@ -224,12 +225,18 @@
     const instructions = $("screenEmpty").querySelector("p");
     instructions.textContent = connected
       ? (verified ? "In attesa dello schermo. Verifica che il dispositivo sia sbloccato e che l’accessibilità sia attiva."
-        : "Se Android chiede conferma, confronta l’impronta della console con quella qui sotto. Approva solo se coincidono.")
+        : "Tieni aperta l’app Android. Se chiede conferma, approva solo se entrambe le impronte coincidono per intero.")
       : "Apri una sessione dalla pagina Dispositivi. Lo schermo Android apparirà qui.";
     if (!verified && channel?.identity?.browserId) {
-      const fingerprint = document.createElement("code");
-      fingerprint.textContent = RemotePocketE2EE.formatFingerprint(channel.identity.browserId);
-      instructions.appendChild(fingerprint);
+      for (const [label, value] of [["Questo browser", channel.identity.browserId], ["Telefono", channel.devicePin]]) {
+        if (!value) continue;
+        const title = document.createElement("strong");
+        title.textContent = label;
+        const fingerprint = document.createElement("code");
+        fingerprint.textContent = RemotePocketE2EE.formatFingerprint(value);
+        instructions.appendChild(title);
+        instructions.appendChild(fingerprint);
+      }
     }
     $("screenEmpty").querySelector("a").hidden = connected;
   }
@@ -387,8 +394,13 @@
     let path = link.getAttribute("href");
     if (path === "/") path = state.token ? "/app" : "/login";
     if (path === "/login" && state.challenge) { state.challenge = ""; $("loginCode").value = ""; }
+    if (path === "/app/devices" && link.closest("#pairingDialog")) {
+      $("deviceSearch").value = "";
+      $("deviceStatus").value = "";
+    }
     $("authStatus").textContent = ""; $("authStatus").className = "notice error";
     navigate(path);
+    if (path === "/app/devices" && state.token) refreshDevices().catch(error => log(error.message));
   });
   window.addEventListener("popstate", () => renderRoute(true));
   $("menuButton").onclick = () => { const opened = $("appShell").classList.toggle("menu-open"); $("menuButton").setAttribute("aria-expanded", String(opened)); };
@@ -423,7 +435,10 @@
     try {
       if (path === "/register") {
         if (await registerAccount(credentials)) notify("Account creato. Benvenuto in RemotePocket.");
-      } else await login(path === "/setup" ? "/api/auth/bootstrap" : "/api/auth/login", credentials);
+      } else {
+        const offer = creating ? null : globalThis.RemotePocketPasswords?.prepare(credentials);
+        await login(path === "/setup" ? "/api/auth/bootstrap" : "/api/auth/login", credentials, offer);
+      }
     } catch (error) {
       $("authStatus").textContent = error.status === 429 ? retryMessage(error) :
         error.message === "Failed to fetch" ? "Connessione al server non disponibile. Controlla la rete e riprova." : error.message;
