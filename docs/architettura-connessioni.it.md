@@ -52,6 +52,10 @@ identità. Solo dopo questa verifica iniziano a scambiarsi schermate e comandi.
 visualizzarne lo schermo servono anche l'autorizzazione della sessione,
 la verifica delle identità e un percorso WebRTC funzionante.
 
+Se il telefono è online ma la sessione non si apre, usa la
+[guida al debug della connessione](debug-connessione.it.md) per individuare
+l’ultimo passaggio riuscito in Chrome o Edge.
+
 ## WSS e aggiornamenti in tempo reale
 
 **WSS** significa *WebSocket Secure*. È una connessione WebSocket protetta

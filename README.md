@@ -5,6 +5,7 @@ RemotePocket lets you control mobile devices from a web browser. The current ver
 ## Developer guides (Italian)
 
 - [How RemotePocket connects Android to the browser](docs/architettura-connessioni.it.md) follows a session from login to remote control and explains the roles of HTTPS, WSS, WebRTC and TURN.
+- [Troubleshooting a connection](docs/debug-connessione.it.md) helps you find where a session stops in Chrome or Edge, including on managed networks. The [printable PDF](docs/debug-connessione.it.pdf) includes a fillable diagnostic worksheet.
 - [Near-real-time streaming in RemotePocket](docs/streaming-near-real-time.it.md) explains the current JPEG frame rate and latency limits and outlines a proposed WebRTC video mode.
 
 ## What you need
