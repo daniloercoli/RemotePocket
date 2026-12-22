@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary">#6941B5</color>
+    <color name="tint">#F1EAFF</color>
+    <string name="app_name">RemotePocket Beta</string>
+    <string name="brand_name">RemotePocket Beta</string>
+    <string name="accessibility_service_name">RemotePocket Beta – Controllo remoto</string>
+    <string name="accessibility_guide">Attiva “RemotePocket Beta – Controllo remoto” nelle impostazioni.</string>
+    <string name="accessibility_description">Consente a RemotePocket Beta di condividere lo schermo e ricevere comandi nelle sessioni di test autorizzate.</string>
+    <string name="telegram_listener_name">RemotePocket Beta — attivazione Telegram</string>
+    <string name="live_notice">RemotePocket Beta sta condividendo lo schermo e il controllo del telefono.</string>
+</resources>

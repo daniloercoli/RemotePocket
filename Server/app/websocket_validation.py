@@ -70,6 +70,8 @@ class SessionStart(Message):
     deviceId: Id
     challengeId: Id
     proof: str = Field(pattern=r"^[A-Za-z0-9+/]{43}=$", min_length=44, max_length=44)
+    # Omitted by v1 browsers. The phone alone selects the screen source.
+    videoProtocol: Literal["rp-e2ee-v2"] | None = None
 
 
 class E2eeSignal(Message):

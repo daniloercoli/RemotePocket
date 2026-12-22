@@ -1,6 +1,10 @@
 package com.ercoliconsulting.mydesk.network
 
 import android.content.Context
+import android.content.Intent
+import com.ercoliconsulting.mydesk.projection.ProjectionService
+import com.ercoliconsulting.mydesk.projection.ScreenVideo
+import com.ercoliconsulting.mydesk.projection.VideoQuality
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -42,10 +46,19 @@ internal class WebRtcDataTransport(
     private var channel: DataChannel? = null
     private val factory: PeerConnectionFactory
     private val peer: PeerConnection
+    private val screen: ScreenVideo?
 
     init {
         initialize(context)
-        factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
+        screen = if (label == E2eeProtocol.VIDEO) ScreenVideo(context.applicationContext, ::fail) else null
+        factory = try {
+            PeerConnectionFactory.builder().apply {
+                screen?.let { setVideoEncoderFactory(it.encoderFactory()) }
+            }.createPeerConnectionFactory()
+        } catch (error: Exception) {
+            screen?.dispose()
+            throw error
+        }
         val configuration = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
@@ -122,13 +135,22 @@ internal class WebRtcDataTransport(
                     channelState()
                 }
             }
-        }) ?: run { factory.dispose(); error("Unable to create WebRTC peer") }
+        }) ?: run { factory.dispose(); screen?.dispose(); error("Unable to create WebRTC peer") }
         main.postDelayed({ if (!closed && !opened) fail("peer_timeout") }, 60_000L)
     }
+
+    fun startProjection(service: ProjectionService, permission: Intent, quality: VideoQuality) {
+        check(opened && !closed && !failureQueued.get())
+        checkNotNull(screen).start(service, permission, quality)
+    }
+
+    fun displaySize() = checkNotNull(screen).displaySize()
 
     fun acceptOffer(sdp: String) {
         check(!closed)
         peer.setRemoteDescription(observer(onSet = {
+            try { screen?.attach(factory, peer) }
+            catch (_: Exception) { fail("projection_failed"); return@observer }
             peer.createAnswer(observer(onCreate = { description ->
                 peer.setLocalDescription(observer(onSet = { publishAnswer() }), description)
             }), MediaConstraints())
@@ -184,12 +206,14 @@ internal class WebRtcDataTransport(
         if (closed) return
         closed = true
         opened = false
+        screen?.stop()
         main.removeCallbacksAndMessages(null)
         channel?.run { unregisterObserver(); close(); dispose() }
         channel = null
         trace?.snapshot(peer.localDescription?.description.orEmpty(), closing = true)
         peer.close()
         peer.dispose()
+        screen?.dispose()
         factory.dispose()
     }
 

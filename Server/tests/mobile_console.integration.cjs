@@ -46,6 +46,55 @@ async function open(page, origin, errors) {
   await page.goto(origin + "/app/devices");
   await page.locator(".device-card").first().waitFor();
 }
+async function checkDeviceFilters(page, mobile) {
+  const search = page.locator("#deviceSearch");
+  const visible = page.locator(".device-card:visible h3");
+  const nav = mobile ? ".phone-tabs" : ".sidebar";
+  const home = page.locator(nav + ' a[href="/app"]');
+  const list = page.locator(nav + ' a[href="/app/devices"]');
+  const tablet = page.locator('.device-card[data-id="demo-02"]');
+  const names = ["Galaxy di Luca", "Tablet di casa"];
+  // A password manager may write silently or dispatch input without a user edit.
+  await home.click();
+  await search.evaluate(field => {field.value = "owner@example.org";});
+  await list.click();
+  assert.deepEqual(await visible.allTextContents(), names);
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await search.evaluate(field => field.form?.getAttribute("role")), "search");
+  await search.evaluate(field => {
+    field.value = "owner@example.org";
+    field.dispatchEvent(new Event("input", {bubbles: true}));
+  });
+  assert.equal(await search.inputValue(), "");
+  assert.deepEqual(await visible.allTextContents(), names);
+
+  await search.fill("tablet");
+  await search.evaluate(field => {
+    field.value = "owner@example.org";
+    field.dispatchEvent(new Event("input", {bubbles: true}));
+  });
+  assert.equal(await search.inputValue(), "tablet");
+  await search.press("Enter");
+  await page.click("#refreshButton");
+  await page.waitForFunction(() => !state.devicesLoading);
+  assert.deepEqual(await visible.allTextContents(), [names[1]]);
+  await page.selectOption("#deviceStatus", "online");
+  assert.equal(await visible.count(), 0);
+  await page.click("#clearDeviceFilters");
+  assert.deepEqual(await visible.allTextContents(), names);
+
+  await search.fill("Galaxy");
+  await page.selectOption("#deviceStatus", "online");
+  await home.click();
+  await page.locator("#dashboardDevices .device-summary").filter({hasText: names[1]}).locator("a").click();
+  assert.deepEqual(await visible.allTextContents(), names);
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await page.inputValue("#deviceStatus"), "");
+  assert.ok(await tablet.evaluate(card => card === document.activeElement));
+  assert.ok(await tablet.locator("[data-device-settings]").evaluate(details => details.open));
+  assert.ok(await tablet.locator("[data-authorize]").isVisible());
+  await tablet.locator("summary").click();
+}
 async function connect(page) {
   await page.evaluate(() => {
     const canvas = document.createElement("canvas");
@@ -83,6 +132,7 @@ async function main() {
       await open(page, origin, errors);
       if (mobile) await page.locator("#phoneExpand").waitFor({state: "attached"});
       await shot(page, prefix + "devices");
+      await checkDeviceFilters(page, mobile);
       await connect(page);
       if (mobile) await page.locator(".phone-player").waitFor();
       await shot(page, prefix + "session");
@@ -480,6 +530,8 @@ async function checkMobile(page, errors) {
     await page.evaluate(() => document.querySelector('.sidebar a[href="/app/devices"]').click());
     if (width === 320) await shot(page, "compact");
   }
+  // Let the last /app/devices refresh finish before deliberately disconnecting.
+  await page.waitForFunction(() => !state.devicesLoading);
   assert.deepEqual(errors, []);
   await page.context().setOffline(true);
   const offline = await page.goto(new URL("/app/devices", page.url()).href);

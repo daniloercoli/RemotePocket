@@ -335,6 +335,49 @@ test('the waiting session shows both full fingerprints only until verification',
   assert.equal(a.$('sendTextButton').disabled, false);
 });
 
+test('Live HD needs Android readiness and a decoded frame, and detaches on tab change', async () => {
+  const a = app(); await tick();
+  a.run(`
+    const sent = [];
+    const live = {sessionId: 'live', deviceId: 'phone', video: true, stream: {}, closing: false,
+      e2ee: {ready: true, sendInput: msg => sent.push(msg), close() {this.ready = false;}}};
+    const swipe = () => sendWs({type: 'input_swipe', sessionId: 'live'});
+    state.sessions.set('live', live);
+    state.sessions.set('other', {sessionId: 'other', deviceId: 'second'});
+    selectSession('live');
+    swipe();
+  `);
+  const video = a.$('screenVideo');
+  assert.equal(video.hidden, true);
+  assert.equal(a.$('videoPending').hidden, false);
+  assert.equal(a.$('sendTextButton').disabled, true);
+  a.run("handleWsMessage({type: 'e2ee_ready', sessionId: 'live'}); swipe()");
+  assert.ok(video.srcObject);
+  assert.equal(a.run('sent.length'), 0);
+  Object.assign(video, {readyState: 2, videoWidth: 720, videoHeight: 1600});
+  video.onloadeddata();
+  assert.equal(a.$('videoPending').hidden, true);
+  assert.equal(a.$('sendTextButton').disabled, false);
+  assert.equal(video.hidden, false);
+  a.run('swipe()');
+  assert.equal(a.run('sent[0].screenWidth'), 720);
+  assert.equal(a.run('sent[0].screenHeight'), 1600);
+  const late = video.onresize;
+  a.run("selectSession('other')");
+  assert.equal(video.srcObject, null);
+  assert.equal(video.hidden, true);
+  late();
+  assert.equal(a.run('state.frameWidth'), 0);
+  a.run("selectSession('live'); swipe()");
+  assert.equal(a.run('sent.length'), 1);
+  Object.assign(video, {videoWidth: 1600, videoHeight: 720});
+  video.onloadeddata();
+  assert.equal(a.run('state.frameWidth'), 1600);
+  a.run("closeSession('live')");
+  assert.equal(video.srcObject, null);
+  assert.equal(video.hidden, true);
+});
+
 test('a hidden reset-password mismatch cannot block requesting another recovery email', async () => {
   const a = app('#reset=reset-link'); await tick();
   a.input('newPassword', 'Foresta!Blu9Orizzonte');

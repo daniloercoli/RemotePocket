@@ -4,6 +4,16 @@
     style="@style/Block"
     android:visibility="gone">
 
+    <LinearLayout style="@style/Block.Card"
+        android:id="@+id/projection_request" android:visibility="gone">
+        <TextView style="@style/Body.Heading" android:text="@string/live_request" />
+        <TextView style="@style/Body" android:id="@+id/projection_details" />
+        <Button style="@style/Action.Primary" android:id="@+id/projection_allow"
+            android:filterTouchesWhenObscured="true" android:text="@string/live_allow" />
+        <Button style="@style/Action.Danger" android:id="@+id/projection_deny"
+            android:text="@string/live_deny" />
+    </LinearLayout>
+
     <Button style="@style/Action.Primary"
         android:id="@+id/connect"
         android:text="@string/connect_now"
@@ -53,6 +63,21 @@
                 android:text="@string/battery_settings" />
             <TextView style="@style/Body" android:text="@string/battery_guide" />
         </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout style="@style/Block.Card">
+        <TextView style="@style/Body.Heading" android:text="@string/transmission_mode" />
+        <RadioGroup style="@style/Block" android:id="@+id/screen_mode"
+            android:saveEnabled="false" android:orientation="vertical">
+            <RadioButton style="@style/Body.Label" android:id="@+id/mode_standard"
+                android:saveEnabled="false" android:minHeight="48dp" android:text="@string/standard_title" />
+            <RadioButton style="@style/Body.Label" android:id="@+id/mode_live"
+                android:saveEnabled="false" android:minHeight="48dp" android:text="@string/live_title" />
+        </RadioGroup>
+        <TextView style="@style/Body" android:id="@+id/mode_explanation" />
+        <Button style="@style/Action.Link" android:id="@+id/video_quality" />
+        <Button style="@style/Action.Link" android:id="@+id/video_notifications"
+            android:text="@string/live_notifications" android:visibility="gone" />
     </LinearLayout>
 
     <LinearLayout style="@style/Block.Card">

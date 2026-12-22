@@ -57,10 +57,12 @@ async function main() {
         globalThis.session?.close();
         globalThis.offers = []; globalThis.controls = []; globalThis.frames = []; globalThis.failures = [];
         globalThis.automaticLease = true;
+        globalThis.diagnostics = [];
         const pin = await RemotePocketE2EE.getPin("owner-test", "dev_test");
         globalThis.session = new RemotePocketE2EE.Session({sessionId, deviceId: "dev_test", identity: browserIdentity,
           devicePin: mode === "wrong-pin" ? "0".repeat(64) : pin,
           protocol: "rp-e2ee-v1", iceServers, iceTransportPolicy, leaseSeconds: 15,
+          onDiagnostic: (event, value) => diagnostics.push({event, value}),
           onSignal: signal => {offers.push(signal); return true;},
           onControl: message => {
             controls.push(message);
@@ -114,6 +116,12 @@ async function main() {
     assert.equal(channelDescription.label, "rp-e2ee-v1");
     assert.equal(channelDescription.ordered, true);
     assert.equal(channelDescription.maxRetransmits, null);
+    const observations = await consolePage.evaluate(() => diagnostics);
+    assert.deepEqual(observations.map(item => item.event).filter(event => !["network", "candidate", "iceError"].includes(event)),
+      ["local", "gathered", "sent", "answer", "verified", "applied", "ready"]);
+    assert.ok(observations.some(item => item.event === "network" && item.value.dtls === "connected" && item.value.channel === "open"));
+    assert.doesNotMatch(JSON.stringify(observations), /v=0|a=fingerprint|candidate:|\.local|ses_native|dev_test|[0-9a-f]{64}/);
+    results.push("diagnostics follow native negotiation through DTLS and data channel without signal contents");
     await consolePage.waitForFunction(async () => (await session.connectionPath())?.route, undefined, {timeout: 5000});
     const pathStats = await consolePage.evaluate(() => session.connectionPath());
     if (!iceServers.length) assert.equal(pathStats.route, "p2p");
@@ -173,6 +181,8 @@ async function main() {
     for (const mode of ["tampered-sdp", "wrong-pin"]) {
       assert.equal((await negotiate(`ses_${mode.replaceAll("-", "_")}`, mode)).accepted, false);
       assert.equal(await consolePage.evaluate(() => session.closed && !session.ready && session.pc.remoteDescription === null), true);
+      assert.deepEqual(await consolePage.evaluate(() => diagnostics.map(item => item.event)
+        .filter(event => ["answer", "verified", "applied", "ready"].includes(event))), ["answer"]);
       results.push(`${mode} rejected before applying remote SDP`);
     }
 

@@ -1,26 +1,28 @@
 # Streaming near real time in RemotePocket
 
-Per rendere più fluido il controllo di Android dal browser manterrei
-**WebRTC**. Oggi invio schermate JPEG su un canale dati. Per lo streaming
-video userei una traccia WebRTC dedicata allo schermo e lascerei i comandi
-sul canale dati.
+Per rendere più fluido il controllo di Android dal browser mantengo
+**WebRTC** e offro due modalità. In **Standard** invio schermate JPEG su
+un canale dati. In **Live HD** uso una traccia video dedicata allo schermo
+e lascio i comandi sul canale dati.
 
-Il primo limite si trova già sul telefono. Su Android 12 e successivi
+Il primo limite di Standard si trova già sul telefono. Su Android 12 e successivi
 acquisisco una schermata ogni 350 ms, al massimo **2,86 immagini al secondo**.
 Anche con una rete ideale, durante uno scorrimento di mezzo secondo la
 console potrebbe mostrare appena una o due posizioni intermedie.
 
-| Aspetto | Implementazione attuale · Android 0.3.6 | Evoluzione proposta · Live HD |
+| Aspetto | Standard · predefinita | Live HD · opzionale |
 |---|---|---|
 | Acquisizione | Screenshot tramite accessibilità | Flusso continuo con MediaProjection |
 | Compressione | JPEG indipendenti, qualità 60 | H.264 hardware se disponibile, VP8 come alternativa |
 | Trasporto dello schermo | WebRTC DataChannel, SCTP su DTLS | Traccia video WebRTC, SRTP |
 | Comandi | DataChannel affidabile e ordinato | Stesso tipo di canale, separato dal video |
-| Frequenza | Fino a 0,95 FPS su Android 11 e 2,86 FPS da Android 12 | Obiettivo iniziale di 30 FPS, profili da 15 e 60 FPS da valutare |
+| Frequenza | Fino a 0,95 FPS su Android 11 e 2,86 FPS da Android 12 | Limite di 30 FPS nel profilo automatico, opzioni da 15 e 60 FPS |
 | Avvio della cattura | Con accessibilità abilitata e sessione autorizzata | Consenso locale per ogni nuova proiezione |
 
-**Live HD è una proposta di sviluppo.** I valori indicati per il video sono
-obiettivi da verificare su dispositivi fisici. Per il funzionamento di HTTPS,
+**Dove trovo Live HD.** Dalla versione 0.4.0 apro **Modalità di trasmissione**
+sul telefono associato, a sessione chiusa. Uso un server e una console che
+supportano il protocollo v2. L'app 0.3.6 continua a funzionare in Standard
+anche dopo l'aggiornamento del server. Per il funzionamento di HTTPS,
 WSS, ICE e TURN rimando alla [panoramica delle connessioni](architettura-connessioni.it.md).
 
 ## Come misuro la reattività
@@ -46,7 +48,7 @@ Nel profilo [`rp-e2ee-v1`](../protocol/e2ee-v1.md) uso un unico
 affidabile e ordinato. La sessione è autenticata e cifrata da un estremo
 all'altro, anche quando il traffico passa attraverso TURN.
 
-1. Nel [servizio di accessibilità](../Android/app/src/main/java/com/ercoliconsulting/mydesk/accessibility/MyDeskAccessibilityService.kt)
+1. Nel [modulo di cattura JPEG](../Android/app/src/main/java/com/ercoliconsulting/mydesk/accessibility/JpegScreenCapture.kt)
    acquisisco lo schermo con `takeScreenshot()`, copio l'immagine in una
    bitmap e comprimo l'intera schermata in JPEG con qualità 60.
 2. Aggiungo un'intestazione con identificativo, dimensioni e metadati.
@@ -131,12 +133,19 @@ lo scorrimento al dito valuterei separatamente l'invio progressivo dei
 movimenti, verificando continuità e annullamento dei gesti con le API
 di accessibilità Android.
 
-## Come aggiungerei il video a RemotePocket
+## Come scelgo la modalità sul telefono
 
-Manterrei due modalità selezionabili. Nella modalità **Standard** conserverei
-gli screenshot e l'attuale percorso di autorizzazione. Per la modalità
-**Live HD** userei la stessa connessione WebRTC per una traccia video
-da Android al browser e un DataChannel dedicato ai comandi.
+A sessione chiusa apro **Modalità di trasmissione** nell'app associata.
+La scelta e il profilo di qualità rimangono sul telefono. Se scelgo Live HD,
+all'apertura della sessione verifico l'impronta del browser, tocco
+**Continua con Android** e confermo nel dialogo di sistema. Condivido
+l'intero display, comprese le notifiche visibili. L'audio resta escluso.
+
+La console attende il primo fotogramma prima di abilitare i comandi.
+Per interrompere uso **Interrompi sessione** nell'app o nella notifica,
+oppure chiudo la sessione dal browser. Anche il blocco dello schermo termina
+la proiezione. Se rifiuto la richiesta, la sessione si chiude. Per passare
+agli screenshot seleziono Standard prima di aprirne un'altra.
 
 ```text
 Android                                                 Browser
@@ -167,25 +176,32 @@ limite di acquisizione del servizio di accessibilità rimarrebbe invariato.
 ### Live HD · acquisire e trasmettere video
 
 Con [MediaProjection](https://developer.android.com/media/grow/media-projection)
-acquisirei lo schermo in continuo. Proverei prima la codifica hardware H.264
-sui dispositivi che la supportano, con VP8 come alternativa. Entrambi i
+acquisisco lo schermo in continuo. Nella negoziazione do precedenza a H.264
+con codifica hardware dove disponibile e offro anche VP8. Entrambi i
 [codec previsti da WebRTC](https://www.rfc-editor.org/rfc/rfc7742.html#section-5)
 possono sfruttare le somiglianze fra fotogrammi successivi. Se cambia solo
 l'orologio, l'encoder può riutilizzare gran parte dell'immagine precedente.
 
-Per il video userei RTP protetto da SRTP, con chiavi negoziate tramite
+Per il video uso RTP protetto da SRTP, con chiavi negoziate tramite
 DTLS-SRTP. Il feedback RTCP permette al mittente di adattare la trasmissione
 alle condizioni di rete. Il [trasporto multimediale WebRTC](https://www.rfc-editor.org/rfc/rfc8834.html)
 consente il recupero selettivo dei pacchetti persi e l'invio di più
 fotogrammi senza attendere un `frame_ack` per ciascuno.
 
-| Profilo da valutare | Intervallo a regime | Uso previsto |
-|---|---:|---|
-| 15 FPS | 66,7 ms | Reti con banda limitata |
-| 30 FPS | 33,3 ms | Controllo interattivo e scorrimento |
-| 60 FPS | 16,7 ms | Movimento rapido, se dispositivo e rete lo consentono |
+| Qualità | Lato corto massimo | FPS massimi | Bitrate massimo | Intervallo alla frequenza massima |
+|---|---:|---:|---:|---:|
+| Risparmio dati | 540 px | 15 | 2 Mbit/s | 66,7 ms |
+| Automatica | 720 px | 30 | 4 Mbit/s | 33,3 ms |
+| Fluida | 720 px | 60 | 6 Mbit/s | 16,7 ms |
 
-A 30 FPS la frequenza sarebbe 10,5 volte quella massima attuale su Android
+In [ScreenVideo.kt](../Android/app/src/main/java/com/ercoliconsulting/mydesk/projection/ScreenVideo.kt)
+adatto la cattura alla rotazione senza creare una seconda proiezione. Limito
+il lato lungo a 1920 pixel. Con un display da 1080 × 2400 ottengo normalmente
+720 × 1600 in modalità automatica. Per i tocchi uso la risoluzione che il
+browser decodifica effettivamente e la riporto alle dimensioni del display.
+Scarto un gesto arrivato con le proporzioni dell'orientamento precedente.
+
+A 30 FPS la frequenza sarebbe 10,5 volte quella massima di Standard su Android
 12 e successivi. A 60 FPS sarebbe 21 volte superiore. La latenza dipende
 anche dai tempi di codifica, dalla rete e dal buffer di riproduzione.
 
@@ -193,22 +209,21 @@ anche dai tempi di codifica, dalla rete e dal buffer di riproduzione.
 
 **Android richiede il consenso locale per ogni nuova sessione di proiezione.**
 Da Android 14 il sistema impedisce di riutilizzare il token per creare una
-seconda proiezione. Con il livello API di destinazione dell'app (35) dovrei
-anche dichiarare e avviare un servizio in primo piano di tipo
+seconda proiezione. Dopo la conferma avvio un servizio in primo piano di tipo
 [`mediaProjection`](https://developer.android.com/media/grow/media-projection#user-consent).
 
 L'[attivazione tramite SMS o Telegram](../Server/docs/wake-activation.md)
-potrebbe continuare a connettere l'agente al server. Per avviare Live HD
-servirebbe comunque la conferma sul telefono. Conserverei Standard per le
-sessioni già autorizzate in cui manca una persona sul posto per concederla.
+continua a connettere l'agente al server. Per avviare Live HD serve comunque
+la conferma sul telefono. Scelgo Standard per l'accesso con un browser già
+autorizzato quando nessuno può concedere la proiezione sul posto.
 
-Anche il protocollo richiede un'estensione. Oggi i controlli SDP in
+Nei controlli SDP in
 [Android](../Android/app/src/main/java/com/ercoliconsulting/mydesk/network/E2eeProtocol.kt)
-e nel [browser](../Server/app/static/e2ee.js) accettano una sola sezione
-`m=application`. Il profilo v1 non prevede rinegoziazioni. Introdurrei un
-profilo versionato che autorizzi esplicitamente anche `m=video` nella
-negoziazione iniziale, con video solo da Android verso il browser.
-Manterrei le firme delle descrizioni, la verifica delle identità e la
+e nel [browser](../Server/app/static/e2ee.js) accetto una sola sezione
+`m=application` per v1. Nel profilo [`rp-e2ee-v2`](../protocol/e2ee-v2.md)
+richiedo anche una sezione `m=video` nella negoziazione iniziale, con video
+solo da Android verso il browser. Mantengo le firme delle descrizioni,
+la verifica delle identità e la
 chiusura di entrambi i flussi alla perdita dell'autorizzazione.
 
 ## Perché continuerei a usare WebRTC
@@ -228,9 +243,18 @@ e protezione end-to-end anche quando il traffico passa da un relay.
 Con WebRTC posso riutilizzare il collegamento tra i client, la gestione
 di ICE e TURN e il sistema di identità già integrato in RemotePocket.
 
-## Come verificherei il risultato
+## Come verifico il risultato
 
-Per il primo prototipo punterei a **30 FPS durante lo scorrimento** e a
+Con l'emulatore Android 15 e Chrome ho verificato la ricezione di video
+VP8 sia in collegamento diretto sia con TURN locale forzato su TCP. Ho
+provato la rotazione, i gesti, il rifiuto del consenso e la chiusura
+della proiezione. Nella [guida ai test](../Server/docs/e2ee.md#verification)
+descrivo come ripetere queste prove. La console
+mostra il codec e gli FPS ricevuti quando il browser li espone. Il valore
+RTT misura l'andata e ritorno sulla rete. Per conoscere il ritardo visivo
+devo includere anche acquisizione, codifica, decodifica e visualizzazione.
+
+Su un telefono fisico punto a **30 FPS durante lo scorrimento** e a
 una **latenza visiva sotto i 150 ms su una buona rete locale**, con
 50 ms come obiettivo più ambizioso. Per
 verificare questi obiettivi confronterei Standard e Live HD a parità di

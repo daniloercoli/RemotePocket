@@ -7,8 +7,25 @@ The application sets PostgreSQL sessions to UTC, preserving other connection
 options. This keeps verification links and account expiration independent of
 the database server's local time zone.
 
-Screens and input use an authenticated WebRTC DataChannel. See the
+Standard screenshots and input use an authenticated WebRTC DataChannel.
+Live HD adds one encrypted video track from Android. See the
 [E2EE guide](docs/e2ee.md) for first association, STUN/TURN and verification.
+
+## Upgrade to Live HD
+
+1. Deploy the server and its bundled web console together. Keep the existing
+   database, keys and pairing data. Verify a Standard session with a 0.3.6
+   device before distributing the 0.4.0 Android update.
+2. Update the phone within the same distribution and refresh the browser tab.
+   In the paired app, close any active session and select **Live HD** under
+   **Modalità di trasmissione**. Open a session and approve capture on Android.
+3. Check **Diagnostica** for **Condivisione Live HD avviata** and then
+   **Primo fotogramma ricevuto**. Test input, rotation and local stop. Reopen
+   the session and verify that Android asks again.
+
+If you see `SCREEN_MODE_MISMATCH`, refresh the device list and check the
+selected mode and client versions. To return to Standard, choose it on the
+phone and open a new session. Switching modes does not require pairing again.
 
 ## Android download
 
@@ -95,7 +112,7 @@ To use a paired phone from another browser, sign in to the same account and sele
 
 Under **Dispositivi → Dettagli e impostazioni**, **Revoca dispositivo** disconnects the phone and keeps its card visible. **Elimina dispositivo** also removes the card and clears the server credentials. You can delete an active, offline or previously revoked device directly. Confirm the name and ID before proceeding. Both actions preserve session and activity history. After confirmed deletion, Android 0.3.3+ clears the local pairing and approved browsers. To reconnect, pair again and verify the fingerprint. See [device removal](docs/device-authentication.md#device-removal).
 
-The selected session shows **P2P diretto** for a direct WebRTC connection or **Relay TURN** when either selected ICE candidate is a relay. **E2EE attiva** requires a verified peer and an open data channel on either route. Every two seconds the browser samples the selected pair’s round-trip time and measures combined incoming and outgoing data-channel traffic in bits per second. Hover over the rate for the two directions. This measures application traffic, excluding transport overhead. A dash means the measurement is unavailable. These statistics stay in the browser.
+The selected session shows **P2P diretto** for a direct WebRTC connection or **Relay TURN** when either selected ICE candidate is a relay. **E2EE attiva** requires a verified peer and an open data channel on either route. Every two seconds the browser samples the selected pair’s round-trip time and estimates the combined receive and send rates in bits per second. The receive counter tracks DataChannel bytes in Standard and inbound video bytes in Live HD. The console also shows the video codec and frame rate when available. Hover over the rate for the two directions. A dash means the measurement is unavailable. These statistics stay in the browser.
 
 Use **Account e sicurezza** to verify or change your email, change your password, configure two-factor authentication and disconnect other browser logins. Changing your password signs you out of all browsers and invalidates existing password-reset links. Two-factor recovery codes appear on a dedicated page; save them before leaving it.
 

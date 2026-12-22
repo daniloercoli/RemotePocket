@@ -22,11 +22,20 @@ android {
         applicationId = "com.ercoliconsulting.mydesk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.3.6"
+        versionCode = 10
+        versionName = "0.4.0"
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"${defaultServer.toASCIIString().removeSuffix("/")}\"")
 
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
+    }
+
+    buildTypes {
+        create("beta") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".beta"
+            matchingFallbacks += "release"
+            buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://test.remotepocket.ercoliconsulting.eu\"")
+        }
     }
 
     buildFeatures { buildConfig = true }

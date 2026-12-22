@@ -1,11 +1,11 @@
 # RemotePocket Android app
 
-The Android app connects a device to the RemotePocket server. It uses an accessibility service to capture the screen and handle remote input.
+The Android app connects a device to the RemotePocket server. It uses an accessibility service for remote input and Standard screenshots. Live HD uses Android MediaProjection for video.
 
 ## Requirements
 
 - Android Studio, JDK 17 and Android SDK Platform 35.
-- An Android device or emulator. Screen capture requires Android 11 / API 30 or newer. The minimum install version is Android 8 / API 26.
+- An Android device or emulator. Standard screenshots require Android 11 / API 30 or newer. The minimum install version is Android 8 / API 26.
 - A running [RemotePocket server](../Server/README.md).
 
 The project includes the Gradle Wrapper, so a separate Gradle installation is not required.
@@ -45,6 +45,32 @@ in separate secure backups. The local `release.password.dpapi` is encrypted for
 the current Windows account. Copying that file alone to another computer does
 not recover the password. Keep the original key for [future Android updates](https://developer.android.com/studio/publish/app-signing).
 Never ship the key or its password to the server or commit them to Git.
+
+## RemotePocket Beta
+
+The [test portal](https://test.remotepocket.ercoliconsulting.eu/) distributes
+**RemotePocket Beta** (`com.ercoliconsulting.mydesk.beta`). Install it alongside
+the stable app. Create a test account, verify its email address and generate a
+pairing code on the test portal. On the phone, enable **RemotePocket Beta –
+Controllo remoto** and pair the device in the Beta app. The stable app keeps
+its existing pairing. To test video, select **Live HD** in **Modalità di
+trasmissione** and approve Android's screen capture prompt.
+
+To sign a Beta update on the original Windows account, increase the version
+and run from the repository root.
+
+```powershell
+.\Android\scripts\Build-Release.ps1 -Beta
+```
+
+The Beta build sets the test portal as its default server. The script reuses
+`%USERPROFILE%\.android\RemotePocketBeta\release.p12` and its DPAPI-protected
+password. Keep separate secure backups of this key and password. If either is
+missing, recover the original signing credentials before building an update.
+
+Deploy `RemotePocket.apk` and `release.json` together from
+`Android/app/build/outputs/apk/beta/publish/` to the test portal only.
+The stable download directory stays unchanged.
 
 ## Run from Android Studio
 
@@ -134,13 +160,23 @@ Completing a replacement pairing creates a new card in the console, replaces
 the phone's signing identity and clears all previous browser approvals.
 
 Signed WebRTC descriptions bind the endpoint identities to the native DTLS
-DataChannel. Screenshots and commands use that channel; WSS carries signaling,
-authorization and heartbeats. No plaintext content fallback exists. An expired
+DataChannel. Standard screenshots and commands use that channel. Live HD
+sends screen video over SRTP. WSS carries signaling, authorization and
+heartbeats. No plaintext content fallback exists. An expired
 15-second authorization lease, WSS loss, pause, revocation or session end closes
 the peer connection. The browser's JavaScript origin remains trusted.
 
 This profile is classical E2EE; it makes no post-quantum qualification claim.
-See the [protocol contract](../protocol/e2ee-v1.md) for wire formats and limits.
+See the [Standard protocol](../protocol/e2ee-v1.md) and [Live HD protocol](../protocol/e2ee-v2.md) for wire formats and limits.
+
+### Choose the screen mode
+
+In Android app 0.4.0, open **Modalità di trasmissione** on the paired phone with the session closed. The phone remembers the selection and video profile. Live HD requires a server and console that support `rp-e2ee-v2`.
+
+- **Standard · Screenshot JPEG** is the default. It remains suitable for a trusted browser when nobody is at the phone.
+- **Live HD · Video WebRTC** offers **Automatica** (up to 30 fps), **Risparmio dati** (15 fps) and **Fluida** (60 fps). These are upper limits. Open RemotePocket on the unlocked phone after starting the session. Verify the browser, choose **Continua con Android** and confirm screen sharing in the system dialog. The browser can then see the entire display and control the device. No audio is sent.
+
+Use **Interrompi sessione** in the app or the foreground notification to stop sharing. On Android 13 and later the app offers an optional button to enable the notification. Locking the display also ends Live HD. The next connection requires fresh consent, including after an SMS or Telegram wake. Refusing ends the session. To switch to JPEG, select Standard on the phone before reopening the session.
 Remote networks generally require a configured and qualified STUN/TURN service;
 the default empty ICE list supports reachable host candidates only.
 
@@ -186,7 +222,7 @@ Once setup is complete, **In attesa di connessione dall’app, SMS o Telegram** 
 3. For **Telegram** instead, paste the same text into a conversation with the account used on the target Android device. Telegram must produce a notification containing it there. Opening the chat on another computer is not enough, and the recipient does not need to tap the notification.
 4. Wait for the console to report the device online. Enter its device password and choose **Apri sessione**. The wake message enables a connection; session authentication remains required.
 
-The command must be received before its expiry, ten minutes after generation. Once accepted, it opens a separate ten-minute connection window measured from receipt. The same command can activate only once, even across restarts or delivery through both channels. Neither sender name nor phone number replaces signature verification. The app shows the last activation channel; subsequent screen images and input use the authenticated WebRTC DataChannel, directly or through TURN, while the RemotePocket server handles signaling and authorization.
+The command must be received before its expiry, ten minutes after generation. Once accepted, it opens a separate ten-minute connection window measured from receipt. The same command can activate only once, even across restarts or delivery through both channels. Neither sender name nor phone number replaces signature verification. The app shows the last activation channel. A wake command connects the agent to the server. Live HD still requires someone at the phone to approve screen sharing for each session.
 
 No local tap is needed to connect. The device still needs internet for the server connection, and accessibility must already be enabled. If no session starts, connection attempts stop 10 minutes after receipt. After a session ends or loses its connection, the agent remains available/retries for at most 5 minutes; a new session cancels that deadline. Additional messages while awake do not extend it. A reboot returns on-demand mode to local waiting.
 
@@ -208,7 +244,7 @@ Debug builds allow HTTP for local development. Release builds require HTTPS with
 
 ## During a session
 
-Keep the device unlocked and the accessibility service enabled. The console can display screenshots, send taps and swipes, enter text in supported fields and use Android navigation buttons. Text input depends on the app and field being controlled.
+Keep the device unlocked and the accessibility service enabled. The console displays JPEG screenshots in Standard and a video stream in Live HD. In both modes you can send taps and swipes, enter text in supported fields and use Android navigation buttons. Text input depends on the app and field being controlled.
 
 Use the pause button in RemotePocket Agent to disconnect and stop remote control. The pause stays active after a restart; resume restores local waiting or the continuous connection, according to the saved preference. Removing the local configuration lets you pair again. To revoke access on the server, use the device's revoke button in the console.
 
@@ -250,7 +286,9 @@ relay-only mode never falls back to direct candidates.
 | Pairing fails | Check the server address, network, unused pairing code and device password length. Generate a new code if it has expired. |
 | Device is offline while waiting | This is normal with continuous connection OFF. Open the app and choose **Connetti**, or send a fresh signed SMS or Telegram message, then wait for online presence. |
 | Device stays offline after a wake message | Check expiry, SMS permission or Telegram notification text/access, accessibility, pause, internet and battery restrictions. See the [activation troubleshooting guide](../Server/docs/wake-activation.md#if-activation-does-not-work). |
-| No screenshots | Use Android 11 or newer, enable accessibility and keep the device unlocked. |
+| No Standard screenshots | Use Android 11 or newer, enable accessibility and keep the device unlocked. |
+| Live HD waits for confirmation | Open RemotePocket on the unlocked phone and approve screen sharing for this session. A previously approved browser still needs capture consent. |
+| Live HD starts but the screen stays blank | Check the [Live HD diagnostics](../docs/debug-connessione.it.md#se-usi-live-hd) for the first decoded frame. To switch modes, close the session first. |
 | Session stays pending | Verify the phone fingerprint in the browser, open Android to approve a new browser key, and check ICE/STUN/TURN reachability. There is no unencrypted fallback. |
 | HTTP URL is rejected | Install a debug build for local HTTP testing, or use an HTTPS server. |
 

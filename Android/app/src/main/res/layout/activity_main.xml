@@ -61,6 +61,9 @@
             </LinearLayout>
         </LinearLayout>
 
+        <Button style="@style/Action.Danger" android:id="@+id/projection_stop"
+            android:text="@string/live_stop" android:visibility="gone" />
+
         <LinearLayout style="@style/Block"
             android:layout_marginTop="18dp"
             android:paddingHorizontal="18dp"

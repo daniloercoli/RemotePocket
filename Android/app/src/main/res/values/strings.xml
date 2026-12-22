@@ -121,4 +121,23 @@
     <string name="invalid_name">Inserisci un nome da 1 a 200 caratteri.</string>
     <string name="invalid_code">Inserisci il codice di 8 caratteri della console.</string>
     <string name="invalid_password">Scegli una password di almeno 8 caratteri.</string>
+    <string name="transmission_mode">Modalità di trasmissione</string>
+    <string name="standard_title">Standard · Screenshot JPEG</string>
+    <string name="standard_explanation">Per le connessioni su richiesta. Un browser già autorizzato può collegarsi senza una nuova conferma sul telefono.</string>
+    <string name="live_title">Live HD · Video WebRTC</string>
+    <string name="live_explanation">Per uno scorrimento più fluido. Apri questa app per autorizzare la condivisione a ogni sessione. Puoi cambiare modalità a sessione chiusa.</string>
+    <string name="live_quality">Qualità video · %1$s</string>
+    <string-array name="live_profiles">
+        <item>Automatica · fino a 30 fps</item>
+        <item>Risparmio dati · fino a 15 fps</item>
+        <item>Fluida · fino a 60 fps</item>
+    </string-array>
+    <string name="live_request">Autorizza Live HD</string>
+    <string name="live_details">Il browser verificato richiede di vedere tutto lo schermo e controllare il telefono. Anche le notifiche saranno visibili.\n\nImpronta del browser\n%1$s</string>
+    <string name="live_allow">Continua con Android</string>
+    <string name="live_deny">Rifiuta e chiudi</string>
+    <string name="live_sharing">Condivisione Live HD attiva</string>
+    <string name="live_notice">RemotePocket sta condividendo lo schermo e il controllo del telefono.</string>
+    <string name="live_stop">Interrompi sessione</string>
+    <string name="live_notifications">Abilita la notifica per interrompere Live HD</string>
 </resources>

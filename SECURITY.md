@@ -27,12 +27,16 @@ Staging and production require HTTPS, PostgreSQL, Redis, valid secrets and enabl
 
 The CI workflow runs automated tests and dependency, code and secret scans. These checks do not constitute a security certification or an independent penetration test.
 
-Screens and control input use the `rp-e2ee-v1` authenticated WebRTC DataChannel.
+Standard sends JPEG screenshots and input on the authenticated WebRTC
+DataChannel defined by [rp-e2ee-v1](protocol/e2ee-v1.md). Live HD uses
+[rp-e2ee-v2](protocol/e2ee-v2.md) with a control DataChannel and a one-way
+DTLS-SRTP video track. Each session requires fresh Android screen capture
+consent in Live HD, even for an approved browser. Denial ends the session.
 Browser and Android generate their own P-256 identities; Android approves browser
 keys locally and the browser explicitly pins the device identity. Signed SDP binds
 the peers to the session. The backend routes public signaling and rejects content
-on WSS. See the [E2EE guide](Server/docs/e2ee.md) and
-[protocol](protocol/e2ee-v1.md) for limits, revocation and trust assumptions.
+on WSS. See the [E2EE guide](Server/docs/e2ee.md) for limits, revocation
+and trust assumptions.
 
 The console's JavaScript distribution origin remains trusted: malicious client
 code or endpoint compromise can expose content despite non-exportable keys.

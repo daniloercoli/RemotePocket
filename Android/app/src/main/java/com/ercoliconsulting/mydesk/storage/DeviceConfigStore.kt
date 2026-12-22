@@ -11,6 +11,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import com.ercoliconsulting.mydesk.network.WakeNonces
+import com.ercoliconsulting.mydesk.projection.VideoQuality
 
 class DeviceConfigStore(context: Context) {
     private val prefs: SharedPreferences =
@@ -18,6 +19,12 @@ class DeviceConfigStore(context: Context) {
 
     var corrupt = false
         private set
+    var liveVideo: Boolean
+        get() = prefs.getBoolean("live_video", false)
+        set(value) { prefs.edit().putBoolean("live_video", value).apply() }
+    internal var videoQuality: VideoQuality
+        get() = VideoQuality.entries.firstOrNull { it.name == prefs.getString("video_quality", null) } ?: VideoQuality.AUTO
+        set(value) { prefs.edit().putString("video_quality", value.name).apply() }
     var keepConnected: Boolean
         get() = prefs.getBoolean("keep_connected", false)
         set(value) { prefs.edit().putBoolean("keep_connected", value).commit() }

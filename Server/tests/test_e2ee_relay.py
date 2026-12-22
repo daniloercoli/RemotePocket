@@ -13,7 +13,7 @@ from starlette.websockets import WebSocketDisconnect
 from app.models import Device, RemoteSession
 from app.timeutils import utc_now
 from app.websocket_validation import parse_control
-from tests.conftest import register_device, request_session
+from tests.conftest import device_proof, register_device, request_session
 
 
 def public_key():
@@ -262,6 +262,72 @@ def test_e2ee_error_terminates_the_authorized_session(
         device.send_json({"type": "heartbeat", "sessionId": session_id})
         assert device.receive_json()["type"] == "heartbeat_ack"
         assert client.app.state.ws_manager.get_route(session_id) is not None
+
+
+@pytest.mark.parametrize(
+    "agent,projection,browser,accepted",
+    [
+        ("rp-e2ee-v2", True, False, False),
+        ("rp-e2ee-v1", False, True, False),
+        ("rp-e2ee-v2", False, True, False),
+        ("rp-e2ee-v2", True, True, True),
+    ],
+)
+def test_projection_requires_explicit_agreement_and_android_ready(
+    client, auth_headers, owner_token, agent, projection, browser, accepted
+):
+    paired = register_device(client, auth_headers, e2ee=False)
+    device_id = paired["device_id"]
+    with (
+        client.websocket_connect(
+            "/device/ws?device_id=" + device_id,
+            headers={"Authorization": "Bearer " + paired["device_token"]},
+        ) as device,
+        client.websocket_connect(
+            "/console/ws", subprotocols=["mydesk", "bearer." + owner_token]
+        ) as console,
+    ):
+        device.receive_json()
+        console.receive_json()
+        device.send_json(
+            {
+                "type": "device_hello",
+                "capabilities": {"e2eeProtocol": agent, "mediaProjection": projection},
+            }
+        )
+        assert device.receive_json()["type"] == "device_registered"
+        console.send_json(
+            {
+                "type": "session_challenge_request",
+                "deviceId": device_id,
+                "clientNonce": "cd" * 32,
+            }
+        )
+        proof = device_proof(console.receive_json())
+        if browser:
+            proof["videoProtocol"] = "rp-e2ee-v2"
+        console.send_json(proof)
+        result = console.receive_json()
+        if not accepted:
+            assert result["code"] == "SCREEN_MODE_MISMATCH"
+            return
+        assert result["protocol"] == device.receive_json()["protocol"] == "rp-e2ee-v2"
+        session_id = result["sessionId"]
+        request = offer(session_id, device_id)
+        console.send_json(request)
+        assert device.receive_json() == request
+        response = answer(request)
+        device.send_json(response)
+        assert console.receive_json() == response
+        ready = {"type": "e2ee_ready", "sessionId": session_id}
+        console.send_json(ready)
+        console.send_json({"type": "heartbeat", "sessionId": session_id})
+        assert console.receive_json()["type"] == "heartbeat_ack"
+        route = client.app.state.ws_manager.get_route(session_id)
+        assert not route.ready
+        device.send_json(ready)
+        assert device.receive_json() == console.receive_json() == ready
+        assert route.ready and route.protocol == "rp-e2ee-v2"
 
 
 def test_persisted_capability_cannot_authorize_a_legacy_socket(

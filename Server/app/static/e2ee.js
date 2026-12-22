@@ -2,6 +2,7 @@
 const RemotePocketE2EE = (() => {
   "use strict";
   const VERSION = 1;
+  const VIDEO = "rp-e2ee-v2";
   const DATABASE = "remotepocket-e2ee";
   const identities = new Map();
   let database;
@@ -202,37 +203,59 @@ const RemotePocketE2EE = (() => {
       byte => byte.toString(16).padStart(2, "0")).join("");
   }
 
-  function sdpText(value) {
+  function sdpText(value, video = false, kind = "offer") {
     if (typeof value !== "string" || !value || value.includes("\0") || new TextEncoder().encode(value).length > 32768) {
       throw new Error("Descrizione del canale end-to-end non valida.");
     }
     const lines = value.split(/\r?\n/), media = lines.filter(line => line.startsWith("m="));
     const fingerprints = lines.filter(line => line.startsWith("a=fingerprint:"));
-    if (media.length !== 1 || !media[0].startsWith("m=application ") ||
-        !media[0].includes("UDP/DTLS/SCTP webrtc-datachannel") || !fingerprints.length ||
+    const data = media.find(line => line.startsWith("m=application "));
+    if (media.length !== (video ? 2 : 1) || !data?.includes("UDP/DTLS/SCTP webrtc-datachannel") || !fingerprints.length ||
         new Set(fingerprints).size !== 1 || !/^a=fingerprint:sha-256 (?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/.test(fingerprints[0])) {
       throw new Error("È consentito soltanto un canale dati end-to-end con impronta SHA-256.");
+    }
+    if (video) {
+      const start = lines.findIndex(line => /^m=video [1-9]\d* UDP\/TLS\/RTP\/SAVPF [\d ]+$/.test(line));
+      const direction = kind === "offer" ? "a=recvonly" : "a=sendonly";
+      const directions = lines.filter(line => /^a=(sendrecv|recvonly|sendonly|inactive)$/.test(line));
+      const mids = lines.filter(line => line.startsWith("a=mid:")).map(line => line.slice(6));
+      const groups = lines.filter(line => line.startsWith("a=group:BUNDLE "));
+      const sectionEnd = lines.findIndex((line, i) => i > start && line.startsWith("m="));
+      if (start < 0 || !/^m=application [1-9]\d* UDP\/DTLS\/SCTP webrtc-datachannel$/.test(data) ||
+          directions.length !== 1 || !lines.slice(start, sectionEnd < 0 ? undefined : sectionEnd).includes(direction) ||
+          mids.length !== 2 || !mids.every(mid => mid.trim()) || new Set(mids).size !== 2 ||
+          groups.length !== 1 || groups[0] !== "a=group:BUNDLE " + mids.join(" ")) {
+        throw new Error("Live HD richiede una sola traccia video da Android e il canale dei comandi.");
+      }
     }
     return value;
   }
 
-  async function transcript(message) {
+  async function transcript(message, video = false) {
     if (!["offer", "answer"].includes(message.kind) ||
         ![message.deviceId, message.sessionId].every(value => typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value)) ||
         ![message.browserKeyId, message.nonce, message.offerHash].every(value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value))) {
       throw new Error("Contesto della firma end-to-end non valido.");
     }
-    const hash = await sha256(sdpText(message.sdp));
-    return `RP-E2EE-SDP-1\n${message.kind}\n${message.deviceId}\n${message.sessionId}\n${message.browserKeyId}\n${message.nonce}\n${message.offerHash}\n${hash}\n`;
+    const hash = await sha256(sdpText(message.sdp, video, message.kind));
+    return `RP-E2EE-SDP-${video ? 2 : 1}\n${message.kind}\n${message.deviceId}\n${message.sessionId}\n${message.browserKeyId}\n${message.nonce}\n${message.offerHash}\n${hash}\n`;
   }
 
   // Only the selected ICE pair describes the route. Gathering relay candidates
   // or having a TURN server configured does not mean that traffic uses it.
-  async function selectedPath(pc) {
+  async function selectedPath(pc, videoSession) {
     let local, remote, rttMs = null;
     try {
       const report = await pc.getStats();
       const records = [...report.values()];
+      if (videoSession) {
+        const inbound = records.find(item => item.type === "inbound-rtp" && item.kind === "video");
+        if (inbound) {
+          videoSession.receivedBytes = inbound.bytesReceived || 0;
+          videoSession.videoFps = inbound.framesPerSecond;
+          videoSession.videoCodec = report.get(inbound.codecId)?.mimeType?.split("/")[1];
+        }
+      }
       const transport = records.find(item => item.type === "transport" && item.selectedCandidatePairId);
       const pair = transport ? report.get(transport.selectedCandidatePairId)
         : records.find(item => item.type === "candidate-pair" && item.selected === true);
@@ -260,6 +283,7 @@ const RemotePocketE2EE = (() => {
   class Session {
     constructor(options) {
       Object.assign(this, options);
+      this.video = this.protocol === VIDEO;
       this.ready = false;
       this.closed = false;
       this.started = false;
@@ -276,9 +300,54 @@ const RemotePocketE2EE = (() => {
     ensureLive() {
       if (this.closed) throw new Error("Canale end-to-end chiuso.");
       if (this.leaseDeadline && Date.now() >= this.leaseDeadline) {
-        this.close("Autorizzazione della sessione scaduta. Riapri la sessione.");
+        this.close("Autorizzazione della sessione scaduta. Riapri la sessione.", "e2ee_authorization_expired");
         throw new Error("Autorizzazione della sessione scaduta.");
       }
+    }
+
+    // Observe the existing negotiation. Diagnostics never send probes or change ICE policy.
+    report(event, value) {
+      try { this.onDiagnostic?.(event, value); }
+      catch { /* Observability must not affect authentication or transport. */ }
+    }
+
+    observeTransport() {
+      if (!this.onDiagnostic || !this.pc.addEventListener) return;
+      const {pc, channel} = this;
+      let dtls;
+      const snapshot = () => {
+        if (this.closed) return;
+        // Applying a BUNDLE answer can move SCTP onto the video transport.
+        const current = pc.sctp?.transport;
+        if (dtls !== current) {
+          dtls?.removeEventListener?.("statechange", snapshot);
+          dtls = current;
+          dtls?.addEventListener?.("statechange", snapshot);
+        }
+        this.report("network", {
+          gathering: pc.iceGatheringState, signaling: pc.signalingState, ice: pc.iceConnectionState,
+          connection: pc.connectionState, dtls: dtls?.state, channel: channel.readyState,
+        });
+      };
+      for (const name of ["icegatheringstatechange", "iceconnectionstatechange", "signalingstatechange", "connectionstatechange"]) {
+        pc.addEventListener(name, snapshot);
+      }
+      pc.addEventListener("icecandidate", ({candidate}) => {
+        if (!this.closed && candidate?.type) this.report("candidate", candidate.type);
+      });
+      pc.addEventListener("icecandidateerror", event => {
+        if (this.closed) return;
+        // Never forward the URL, host, IP, candidate text or free-form browser error.
+        const url = (event.url || "").toLowerCase();
+        const service = /^stuns?:/.test(url) ? "STUN" : url.startsWith("turns:") ? "TURN TLS"
+          : url.startsWith("turn:") ? (url.includes("transport=tcp") ? "TURN TCP" : "TURN UDP") : "ICE";
+        const detail = /host lookup|resolve|dns/i.test(event.errorText) ? "lookup"
+          : /failed to establish connection/i.test(event.errorText) ? "connect" : "";
+        this.report("iceError", {service, code: event.errorCode, detail});
+      });
+      channel.addEventListener?.("open", snapshot);
+      this.snapshot = snapshot;
+      snapshot();
     }
 
     acknowledgeLease(leaseSeconds) {
@@ -286,7 +355,7 @@ const RemotePocketE2EE = (() => {
       try {this.ensureLive();} catch (_) {return;}
       this.leaseDeadline = Date.now() + leaseSeconds * 1000;
       clearTimeout(this.leaseTimer);
-      this.leaseTimer = setTimeout(() => this.close("Autorizzazione della sessione scaduta. Riapri la sessione."), leaseSeconds * 1000);
+      this.leaseTimer = setTimeout(() => this.close("Autorizzazione della sessione scaduta. Riapri la sessione.", "e2ee_authorization_expired"), leaseSeconds * 1000);
     }
 
     async start() {
@@ -294,52 +363,75 @@ const RemotePocketE2EE = (() => {
       this.started = true;
       try {
         requireCrypto();
-        if (typeof globalThis.RTCPeerConnection !== "function" || this.protocol !== "rp-e2ee-v1" ||
+        if (typeof globalThis.RTCPeerConnection !== "function" || (!this.video && this.protocol !== "rp-e2ee-v1") ||
             !["all", "relay"].includes(this.iceTransportPolicy) || !Array.isArray(this.iceServers)) {
           throw new Error("Questo browser o la configurazione non supporta il canale end-to-end.");
         }
         this.acknowledgeLease(this.leaseSeconds);
         this.ensureLive();
-        this.handshakeTimer = setTimeout(() => this.close("Autorizzazione o negoziazione end-to-end scaduta."), 120000);
+        this.handshakeTimer = setTimeout(() => this.close("Autorizzazione o negoziazione end-to-end scaduta.", "e2ee_handshake_timeout"), 120000);
         this.heartbeatTimer = setInterval(() => {
           try {
             this.ensureLive();
             if (!this.onControl({type: "heartbeat", sessionId: this.sessionId})) throw new Error("Connessione al servizio interrotta.");
-          } catch (error) {this.close(error.message);}
+          } catch (error) {this.close(error.message, "ws_closed");}
         }, 5000);
         this.pc = new RTCPeerConnection({iceServers: this.iceServers, iceTransportPolicy: this.iceTransportPolicy});
-        this.pc.onconnectionstatechange = () => {
-          if (["failed", "closed", "disconnected"].includes(this.pc.connectionState)) this.close("Canale end-to-end interrotto.");
-        };
         this.pc.ondatachannel = () => this.close("Canale dati inatteso.");
-        this.channel = this.pc.createDataChannel("rp-e2ee-v1", {ordered: true});
+        this.pc.ontrack = ({track}) => {
+          if (this.closed || !this.video || track.kind !== "video" || this.videoTrack) {
+            track.stop();
+            this.close("Traccia multimediale inattesa.");
+            return;
+          }
+          this.videoTrack = track;
+          track.onended = () => this.close("Condivisione Live HD interrotta.");
+          this.markReady();
+        };
+        if (this.video) {
+          const transceiver = this.pc.addTransceiver("video", {direction: "recvonly"});
+          const codecs = globalThis.RTCRtpReceiver?.getCapabilities?.("video")?.codecs || [];
+          const preferred = ["video/H264", "video/VP8"].flatMap(type =>
+            codecs.filter(codec => codec.mimeType.toLowerCase() === type.toLowerCase()));
+          if (preferred.length && transceiver.setCodecPreferences) {
+            transceiver.setCodecPreferences([...preferred, ...codecs.filter(codec => /\/(rtx|red|ulpfec|flexfec-03)$/i.test(codec.mimeType))]);
+          }
+        }
+        this.channel = this.pc.createDataChannel(this.protocol, {ordered: true});
+        try { this.observeTransport(); } catch { /* Optional browser telemetry. */ }
+        this.pc.onconnectionstatechange = () => {
+          if (["failed", "closed", "disconnected"].includes(this.pc.connectionState)) this.close("Canale end-to-end interrotto.", "transport_failed");
+        };
         this.channel.binaryType = "arraybuffer";
         this.channel.onopen = () => this.markReady();
-        this.channel.onclose = () => this.close("Canale end-to-end chiuso.");
-        this.channel.onerror = () => this.close("Errore del canale end-to-end.");
+        this.channel.onclose = () => this.close("Canale end-to-end chiuso.", "channel_closed");
+        this.channel.onerror = () => this.close("Errore del canale end-to-end.", "channel_error");
         this.channel.onmessage = event => {
           try {
             this.ensureLive();
-            if (!this.ready || !(event.data instanceof ArrayBuffer)) throw new Error("Dati ricevuti fuori dal canale verificato.");
+            if (this.video || !this.ready || !(event.data instanceof ArrayBuffer)) throw new Error("Dati ricevuti fuori dal canale verificato.");
             this.receivedBytes += event.data.byteLength;
             this.receiveChunk(event.data);
           } catch (error) {this.close(error.message);}
         };
         await this.pc.setLocalDescription(await this.pc.createOffer());
         this.ensureLive();
+        this.report("local");
         await this.gatherCandidates();
         this.ensureLive();
-        const sdp = sdpText(this.pc.localDescription?.sdp);
+        this.report("gathered");
+        const sdp = sdpText(this.pc.localDescription?.sdp, this.video);
         this.nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
         this.offerHash = await sha256(sdp);
         const message = {type: "e2ee_signal", sessionId: this.sessionId, deviceId: this.deviceId,
           kind: "offer", publicKey: this.identity.publicKeySpki, browserKeyId: this.identity.browserId,
           nonce: this.nonce, offerHash: this.offerHash, sdp};
-        message.signature = await sign(this.identity, await transcript(message));
+        message.signature = await sign(this.identity, await transcript(message, this.video));
         this.ensureLive();
         this.offerSent = true;
-        if (!this.onSignal(message)) throw new Error("Impossibile inviare la richiesta end-to-end.");
-      } catch (error) {this.close(error.message); throw error;}
+        if (!this.onSignal(message)) throw Object.assign(new Error("Impossibile inviare la richiesta end-to-end."), {diagnosticCode: "ws_closed"});
+        this.report("sent");
+      } catch (error) {this.close(error.message, error.diagnosticCode); throw error;}
     }
 
     gatherCandidates() {
@@ -354,7 +446,7 @@ const RemotePocketE2EE = (() => {
         const changed = () => {if (this.pc.iceGatheringState === "complete") finished();};
         this.iceReject = () => finished(new Error("Negoziazione end-to-end annullata."));
         this.pc.addEventListener("icegatheringstatechange", changed);
-        this.iceTimer = setTimeout(() => finished(new Error("Ricerca del percorso di rete scaduta.")), 30000);
+        this.iceTimer = setTimeout(() => finished(Object.assign(new Error("Ricerca del percorso di rete scaduta."), {diagnosticCode: "ice_timeout"})), 30000);
         changed();
       });
     }
@@ -368,34 +460,41 @@ const RemotePocketE2EE = (() => {
           throw new Error("Risposta end-to-end inattesa o ripetuta.");
         }
         this.answerReceived = true;
+        this.report("answer");
         if (await fingerprint(message.publicKey) !== this.devicePin ||
-            !await verify(message.publicKey, await transcript(message), message.signature)) {
-          throw new Error("L’identità del telefono non corrisponde all’impronta verificata o la firma non è valida.");
+            !await verify(message.publicKey, await transcript(message, this.video), message.signature)) {
+          throw Object.assign(new Error("L’identità del telefono non corrisponde all’impronta verificata o la firma non è valida."), {diagnosticCode: "identity_mismatch"});
         }
         this.ensureLive();
+        this.report("verified");
         await this.pc.setRemoteDescription({type: "answer", sdp: message.sdp});
         this.ensureLive();
         this.answerVerified = true;
+        this.report("applied");
+        try { this.snapshot?.(); } catch { /* Optional browser telemetry. */ }
         this.markReady();
         return true;
-      }).catch(error => {this.close(error.message); return false;});
+      }).catch(error => {this.close(error.message, error.diagnosticCode); return false;});
       return this.signals;
     }
 
     markReady() {
       if (this.closed || this.ready || !this.answerVerified || this.channel?.readyState !== "open") return;
+      if (this.video && !this.videoTrack) return;
       try {
         this.ensureLive();
         if (!this.onControl({type: "e2ee_ready", sessionId: this.sessionId})) throw new Error("Autorizzazione del servizio interrotta.");
         this.ready = true;
+        this.report("ready");
         clearTimeout(this.handshakeTimer);
+        if (this.video) this.onVideo?.(new MediaStream([this.videoTrack]));
         this.onReady?.();
       } catch (error) {this.close(error.message);}
     }
 
     async connectionPath() {
       if (!this.ready || this.closed) return null;
-      const path = await selectedPath(this.pc);
+      const path = await selectedPath(this.pc, this.video ? this : null);
       return this.ready && !this.closed ? path : null;
     }
 
@@ -452,7 +551,7 @@ const RemotePocketE2EE = (() => {
       }
     }
 
-    close(reason) {
+    close(reason, diagnosticCode) {
       if (this.closed) return;
       this.closed = true;
       this.ready = false;
@@ -464,8 +563,9 @@ const RemotePocketE2EE = (() => {
       if (this.frame) this.frame.bytes.fill(0);
       this.frame = null;
       this.channel?.close();
+      this.videoTrack?.stop();
       this.pc?.close();
-      if (reason) this.onClose?.(reason);
+      if (reason) this.onClose?.(reason, diagnosticCode);
     }
   }
 

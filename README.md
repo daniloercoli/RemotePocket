@@ -6,13 +6,24 @@ RemotePocket lets you control mobile devices from a web browser. The current ver
 
 - [How RemotePocket connects Android to the browser](docs/architettura-connessioni.it.md) follows a session from login to remote control and explains the roles of HTTPS, WSS, WebRTC and TURN.
 - [Troubleshooting a connection](docs/debug-connessione.it.md) helps you find where a session stops in Chrome or Edge, including on managed networks. The [printable PDF](docs/debug-connessione.it.pdf) includes a fillable diagnostic worksheet.
-- [Near-real-time streaming in RemotePocket](docs/streaming-near-real-time.it.md) explains the current JPEG frame rate and latency limits and outlines a proposed WebRTC video mode.
+- [Near-real-time streaming in RemotePocket](docs/streaming-near-real-time.it.md) compares JPEG and Live HD, explains the limits on latency and describes how to measure them.
+
+## Screen sharing in Android 0.4.0
+
+Choose **Modalità di trasmissione** on the paired phone while the session is closed. The app remembers the selection.
+
+| Mode | Screen transport | When to use it |
+|---|---|---|
+| **Standard** (default) | [JPEG over the WebRTC DataChannel](protocol/e2ee-v1.md) | Occasional checks, including access from a previously approved browser when nobody is at the phone. |
+| **Live HD** | [WebRTC video from MediaProjection](protocol/e2ee-v2.md) | Scrolling and moving content when someone can approve screen sharing on the phone for each session. |
+
+Use the 0.4.0 app with the matching server and console for Live HD. The updated server also accepts 0.3.6 phones in Standard mode. See [Android setup and video profiles](Android/README.md#choose-the-screen-mode).
 
 ## What you need
 
 - Python 3.12 for the server.
 - Android Studio, JDK 17 and Android SDK 35 for the mobile app.
-- An Android 11 or newer device or emulator for screen capture. The app also installs on Android 8–10, but screenshots are unavailable.
+- An Android 11 or newer device or emulator for Standard screenshots. The app installs from Android 8. Live HD uses MediaProjection and has been tested on an Android 15 emulator.
 
 The web console is served by the backend. It does not need a separate build or web server.
 
@@ -85,7 +96,8 @@ On Windows, use `.\gradlew.bat :app:installDebug`. Open **RemotePocket Agent** o
 3. Pair the device, then tap **Accessibilità** in the app and enable **RemotePocket – Controllo remoto** in Android settings.
 4. Connection is **on demand by default**. Open the Android app and choose **Connetti** when prompted to make the device available for support. You can also configure SMS reception and/or Telegram notification access: in the console, use **Attiva tramite SMS o Telegram**, copy the signed command and send it to the device. Alternatively enable **Mantieni connessione al server** for continuous availability.
 5. In **Dispositivi**, choose **Autorizza questo browser** on the phone's card. Copy the full device fingerprint from **Identità e console autorizzate** in the Android app and save it in the browser.
-6. When the device is online, enter its device password and choose **Apri sessione**. Keep the app open. Compare both fingerprints on the phone and computer, then approve on Android if both match. Screens and controls start after the encrypted channel is verified.
+6. When the device is online, enter its device password and choose **Apri sessione**. Keep the app open. Compare both fingerprints on the phone and computer, then approve on Android if both match.
+7. For Live HD, tap **Continua con Android** and confirm screen sharing in the system dialog. The console enables input after receiving the first video frame. Refusing ends the session. To use JPEG, select Standard before opening a new session.
 
 **Using another PC or browser?** Sign in to the same account, find the existing device and repeat steps 5 and 6. You can authorize several browsers and use one session at a time. Pairing again creates a second device card and clears the phone's previous browser approvals.
 
@@ -109,8 +121,9 @@ The console supports taps, swipes, text input and the Back, Home and Recent apps
 
 Open the console over HTTPS or on `localhost`: device session authentication uses browser Web Crypto to answer a one-time challenge without sending the device password over WebSocket. Plain HTTP at a LAN IP cannot open device sessions.
 
-Screens and input use an authenticated WebRTC DataChannel. WSS carries public
-signaling and authorization; there is no legacy plaintext content fallback.
+Input and Standard screenshots use an authenticated WebRTC DataChannel.
+Live HD adds an encrypted, one-way video track on the same connection.
+WSS carries signaling and authorization. Screen content stays on WebRTC.
 Mobile/NAT networks generally need configured STUN/TURN. See the
 [E2EE guide](Server/docs/e2ee.md) for network setup, browser replacement and the
 trusted JavaScript distribution boundary. Physical-device field validation

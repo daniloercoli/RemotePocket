@@ -42,6 +42,25 @@ class E2eeProtocolTest {
         assertThrows(IllegalArgumentException::class.java) { E2eeProtocol.chunks(1, ByteArray(0)) }
     }
 
+    @Test fun videoRequiresOneWayTrackBundledWithAuthenticatedControl() {
+        val sdp = listOf("v=0", "a=group:BUNDLE 0 1", "m=video 9 UDP/TLS/RTP/SAVPF 96",
+            "a=mid:0", "a=recvonly", "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "a=mid:1",
+            "a=fingerprint:sha-256 " + List(32) { "12" }.joinToString(":"), "").joinToString("\r\n")
+        val id = "a".repeat(64)
+        val signed = E2eeProtocol.transcript("offer", "dev", "ses", id, id, id, sdp, video = true)
+        assertTrue(signed.decodeToString().startsWith("RP-E2EE-SDP-2\noffer\n"))
+        E2eeProtocol.validateSdp(sdp, video = true)
+        E2eeProtocol.validateSdp(sdp.replace("recvonly", "sendonly"), video = true, offer = false)
+        assertThrows(IllegalArgumentException::class.java) { E2eeProtocol.validateSdp(sdp) }
+        assertThrows(IllegalArgumentException::class.java) { E2eeProtocol.validateSdp(sdp, true, false) }
+        for (invalid in listOf(sdp.replace("recvonly", "sendrecv"), sdp.replace("BUNDLE 0 1", "BUNDLE 1"),
+            sdp.replace("mid:0", "mid:1"), sdp.replace("video 9", "video 0"), sdp.replace("video", "audio"),
+            sdp.replace("UDP/TLS/RTP/SAVPF", "RTP/AVP"), sdp + "a=fingerprint:sha-256 FF\r\n",
+            sdp + "m=audio 9 UDP/TLS/RTP/SAVPF 96\r\n")) {
+            assertThrows(IllegalArgumentException::class.java) { E2eeProtocol.validateSdp(invalid, true) }
+        }
+    }
+
     @Test fun onlyBoundedDtlsDataDescriptionsAreAccepted() {
         val sdp = "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=fingerprint:sha-256 " +
             List(32) { "AB" }.joinToString(":") + "\r\n"

@@ -2,7 +2,8 @@
 (() => {
   "use strict";
   const page = document.querySelector('[data-page="sessions"]');
-  const shell = page.querySelector(".screen-shell"), stage = $("remoteScreen"), image = $("screenImage");
+  const shell = page.querySelector(".screen-shell"), stage = $("remoteScreen");
+  let image = $("screenImage");
   const field = $("textInput"), viewport = window.visualViewport;
   const icon = path => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg>`;
   const expand = icon("M4 9V4h5M15 4h5v5M4 15v5h5m6 0h5v-5");
@@ -100,6 +101,7 @@
   const resize = new ResizeObserver(() => { if (active) reset(); });
   resize.observe(stage);
   resize.observe(image);
+  resize.observe($("screenVideo"));
   function leave() {
     if (!active) return;
     if (document.fullscreenElement === shell) document.exitFullscreen().catch(() => {});
@@ -118,8 +120,9 @@
     const session = selected();
     if (session !== minimized) minimized = null;
     if (active && (session !== active || !live())) leave();
+    image = session?.video ? $("screenVideo") : $("screenImage");
     const available = !page.hidden && !$("appShell").hidden && !image.hidden && !session?.closing &&
-      session?.e2ee?.ready && session.lastFrameUrl && session.frameWidth && session.frameHeight;
+      session?.e2ee?.ready && (session.lastFrameUrl || session.stream) && session.frameWidth && session.frameHeight;
     $("phoneExpand").hidden = !available || minimized !== session;
     if (!available || minimized === session || document.hidden) return;
     if (!active) {
@@ -137,7 +140,7 @@
     if (size !== geometry) {geometry = size; reset();}
   }
   const changes = new MutationObserver(sync);
-  for (const node of [page, $("appShell"), image]) changes.observe(node, {attributeFilter: ["hidden", "src"]});
+  for (const node of [page, $("appShell"), image, $("screenVideo")]) changes.observe(node, {attributeFilter: ["hidden", "src"]});
   changes.observe($("sessionTabs"), {childList: true});
   document.addEventListener("visibilitychange", () => {cancel(); if (!document.hidden) sync();});
   window.addEventListener("pagehide", leave);

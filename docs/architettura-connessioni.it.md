@@ -5,6 +5,12 @@ la **gestione della sessione** dal **trasporto di schermate e comandi**.
 Uso HTTPS per il portale e le API, WSS per coordinare i due client e WebRTC
 per scambiare i contenuti della sessione con cifratura end-to-end (E2EE).
 
+Lo schema mostra la modalità **Standard**, predefinita e compatibile con
+la release 0.3.6. Dalla versione 0.4.0 posso scegliere anche **Live HD** in
+**Modalità di trasmissione** sul telefono, a sessione chiusa. In Live HD uso
+il DataChannel per i comandi e una traccia video cifrata per lo schermo.
+Entrambi passano sulla stessa connessione WebRTC.
+
 ```text
                          Server RemotePocket
                     Portale e API tramite HTTPS
@@ -38,10 +44,12 @@ identità. Solo dopo questa verifica iniziano a scambiarsi schermate e comandi.
    attraverso il server via WSS. Questo scambio prende il nome di *signaling*.
    Al primo accesso di un nuovo browser l'operatore confronta le impronte delle
    identità e approva il browser sul telefono.
-4. **Controllo remoto.** Sul DataChannel WebRTC autenticato, Android invia
-   schermate JPEG e il browser restituisce le conferme di ricezione
-   (`frame_ack`). Sullo stesso canale il browser invia tocchi, scorrimenti,
-   testo e comandi di navigazione.
+4. **Controllo remoto.** In Standard, Android invia JPEG sul DataChannel e
+   il browser conferma la ricezione con `frame_ack`. In Live HD, dopo il
+   consenso locale a MediaProjection per quella sessione, Android invia
+   video tramite SRTP. Abilito i comandi nella console dopo aver decodificato
+   il primo fotogramma. In entrambi i casi il browser invia sul DataChannel
+   autenticato tocchi, scorrimenti, testo e comandi di navigazione.
 5. **Rinnovo e chiusura.** Mantengo aperte entrambe le connessioni WSS.
    Durante la negoziazione e la sessione, ogni client invia un segnale di
    presenza (*heartbeat*) ogni 5 secondi. L'autorizzazione scade dopo 15
@@ -119,12 +127,12 @@ i pacchetti senza poter leggere le schermate o i comandi.
 | Aspetto | WSS | WebRTC in RemotePocket |
 |---|---|---|
 | Estremi della connessione | Ciascun client e il server applicativo | Android e browser |
-| Trasporto | TCP con TLS | SCTP su DTLS, di norma su UDP |
+| Trasporto | TCP con TLS | SCTP su DTLS per il DataChannel, SRTP per il video |
 | Comunicazione | Persistente e bidirezionale | Persistente e bidirezionale |
-| Consegna | Affidabile e ordinata | Configurabile, qui affidabile e ordinata |
+| Consegna | Affidabile e ordinata | Affidabile e ordinata sul DataChannel, adattiva per il video |
 | Percorso | Attraverso il server applicativo | Diretto o tramite TURN, selezionato da ICE |
 | Dati trasmessi | Presenza, autorizzazioni, signaling e rinnovi | Schermate, comandi e conferme di ricezione |
-| Streaming video | Richiede una gestione applicativa del flusso | WebRTC offre tracce video dedicate. Il profilo attuale usa JPEG sul DataChannel |
+| Streaming video | Richiede una gestione applicativa del flusso | Live HD usa una traccia video dedicata |
 
 Trasportare anche le schermate via WSS richiederebbe al server applicativo
 di ricevere e ritrasmettere ogni immagine. Il consumo di banda e il carico
@@ -136,8 +144,9 @@ e ordinata, quindi una perdita può ritardare le immagini successive.
 La differenza decisiva riguarda **chi può leggere i contenuti**. Su WSS,
 la protezione TLS termina lato server. Per impedire al server di leggere le
 schermate servirebbe un ulteriore livello di cifratura applicativa.
-Con il DataChannel autenticato, DTLS protegge i contenuti da Android fino
-al browser. Il server applicativo vede i messaggi di negoziazione e i metadati
+Sul DataChannel uso DTLS per proteggere i comandi e i JPEG. Per il video
+uso SRTP con chiavi negoziate tramite DTLS tra Android e browser.
+Il server applicativo vede i messaggi di negoziazione e i metadati
 di rete e rifiuta schermate e comandi inviati via WebSocket.
 
 Questo modello presuppone che il codice JavaScript distribuito dal portale
@@ -146,7 +155,7 @@ accesso ai contenuti decifrati.
 
 Nella [guida allo streaming near real time](streaming-near-real-time.it.md)
 analizzo i limiti di frequenza e latenza degli screenshot e descrivo come
-affiancherei al DataChannel una traccia video WebRTC.
+affianco al DataChannel una traccia video WebRTC.
 
 ## Punti di ingresso nel codice
 
@@ -157,8 +166,13 @@ affiancherei al DataChannel una traccia video WebRTC.
 | Connessione dell'agente Android al server | [DeviceWebSocketClient.kt](../Android/app/src/main/java/com/ercoliconsulting/mydesk/network/DeviceWebSocketClient.kt) |
 | Negoziazione e DataChannel nel browser | [e2ee.js](../Server/app/static/e2ee.js) |
 | Connessione WebRTC e gestione ICE su Android | [WebRtcDataTransport.kt](../Android/app/src/main/java/com/ercoliconsulting/mydesk/network/WebRtcDataTransport.kt) |
+| Cattura degli screenshot in Standard | [JpegScreenCapture.kt](../Android/app/src/main/java/com/ercoliconsulting/mydesk/accessibility/JpegScreenCapture.kt) |
+| Avvio e arresto della proiezione Live HD | [ProjectionService.kt](../Android/app/src/main/java/com/ercoliconsulting/mydesk/projection/ProjectionService.kt) |
+| Traccia video, dimensioni e rotazione | [ScreenVideo.kt](../Android/app/src/main/java/com/ercoliconsulting/mydesk/projection/ScreenVideo.kt) |
+| Fasi di connessione nella console | [connection-diagnostics.js](../Server/app/static/connection-diagnostics.js) |
 
-Nel [protocollo `rp-e2ee-v1`](../protocol/e2ee-v1.md) ho raccolto i formati
+Nei profili [`rp-e2ee-v1`](../protocol/e2ee-v1.md) e
+[`rp-e2ee-v2`](../protocol/e2ee-v2.md) ho raccolto i formati
 dei messaggi, le verifiche di identità e le regole della sessione. La
 [guida operativa E2EE](../Server/docs/e2ee.md) descrive l'associazione dei
 dispositivi, la configurazione di STUN e TURN e le prove di connessione.

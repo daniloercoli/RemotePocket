@@ -2,6 +2,9 @@
 
 package com.ercoliconsulting.mydesk.network
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.UiAutomation
+import android.graphics.Rect
 import android.os.Bundle
 import android.test.InstrumentationTestCase
 import android.test.InstrumentationTestRunner
@@ -175,6 +178,34 @@ class E2eeInstrumentationTest : InstrumentationTestCase() {
         }
     }
 
+    // A standalone uiautomator dump would disconnect the accessibility agent under test.
+    // Report coordinates to the emulator driver without exposing screen contents.
+    private fun reportVideoControls(vararg controls: String) {
+        val ui = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        ui.serviceInfo = ui.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS }
+        val app = instrumentation.targetContext.packageName
+        val pending = controls.map { if (it.startsWith("android:")) it else "$app:id/$it" }.toMutableList()
+        val deadline = android.os.SystemClock.elapsedRealtime() + 90_000
+        val previous = mutableMapOf<String, Rect>()
+        while (pending.isNotEmpty() && android.os.SystemClock.elapsedRealtime() < deadline) {
+            Thread.sleep(250)
+            val root = ui.rootInActiveWindow ?: continue
+            for (id in pending.toList()) {
+                val pkg = if (id.startsWith("android:")) "com.android.systemui" else app
+                if (root.packageName?.toString() != pkg) continue
+                val node = root.findAccessibilityNodeInfosByViewId(id).firstOrNull {
+                    it.isVisibleToUser && it.isEnabled && it.isClickable
+                } ?: continue
+                val rect = Rect().also { node.getBoundsInScreen(it) }
+                if (rect.height() < 60 || previous.put(id, rect) != rect) continue
+                instrumentation.sendStatus(2, Bundle().apply {
+                    putString("stream", "E2EE_BUTTON $id ${rect.centerX()} ${rect.centerY()}\n")
+                })
+                pending.remove(id)
+            }
+        }
+    }
+
     /** Test-only setup for root's real browser/backend/emulator harness; no production bypass exists. */
     fun testBrowserInteropHarness() {
         val args = (instrumentation as InstrumentationTestRunner).arguments
@@ -204,8 +235,15 @@ class E2eeInstrumentationTest : InstrumentationTestCase() {
             putString("stream", "E2EE_HARNESS_READY ${identity.fingerprint}\n")
         })
         try {
+            if (args.getString("video") == "1") {
+                reportVideoControls("mode_live", "projection_allow", "android:id/button1", "android:id/button2")
+            }
             assertTrue("Real browser did not authenticate WebRTC within deadline", active.await(120, TimeUnit.SECONDS))
             instrumentation.sendStatus(2, Bundle().apply { putString("stream", "E2EE_HARNESS_ACTIVE\n") })
+            if (args.getString("repeat") == "1") {
+                reportVideoControls("projection_stop")
+                reportVideoControls("projection_deny")
+            }
             Thread.sleep(args.getString("holdSeconds", "20").toLong().coerceIn(1, 120) * 1000L)
         } finally {
             instrumentation.runOnMainSync { AgentController.remove(listener); AgentController.clear(context) }

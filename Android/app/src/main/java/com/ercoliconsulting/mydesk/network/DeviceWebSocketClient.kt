@@ -6,6 +6,7 @@ import com.ercoliconsulting.mydesk.AgentController
 import com.ercoliconsulting.mydesk.BuildConfig
 import com.ercoliconsulting.mydesk.accessibility.MyDeskAccessibilityService
 import com.ercoliconsulting.mydesk.storage.DeviceConfig
+import com.ercoliconsulting.mydesk.storage.DeviceConfigStore
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -24,6 +25,7 @@ class DeviceWebSocketClient(
     private val connection = DeviceConnectionState(config.deviceId)
     private var shouldReconnect = true
     private var secureSession: E2eeRemoteSession? = null
+    private var advertisedVideo = false
 
     fun connect() {
         if (!shouldReconnect || webSocket != null || !service.connection.isAllowed()) return
@@ -115,7 +117,15 @@ class DeviceWebSocketClient(
         mainHandler.postDelayed({ heartbeat(socket) }, 30_000L)
     }
 
+    fun sessionPendingOrActive() = secureSession != null
+
+    fun refreshScreenMode() {
+        if (connection.registered && secureSession == null) sendHello()
+    }
+
     private fun sendHello() {
+        val video = DeviceConfigStore(service).liveVideo
+        advertisedVideo = video
         send(
             JSONObject()
                 .put("type", "device_hello")
@@ -129,8 +139,8 @@ class DeviceWebSocketClient(
                         .put("accessibilityGestures", true)
                         .put("accessibilityScreenshot", android.os.Build.VERSION.SDK_INT >= 30)
                         .put("globalActions", true)
-                        .put("e2eeProtocol", E2eeProtocol.NAME)
-                        .put("mediaProjection", false),
+                        .put("e2eeProtocol", if (video) E2eeProtocol.VIDEO else E2eeProtocol.NAME)
+                        .put("mediaProjection", video),
                 )
         )
         android.util.Log.i("WebSocket", "Sent device_hello")
@@ -140,6 +150,7 @@ class DeviceWebSocketClient(
         val type = message.optString("type")
         if (type == "device_registered") {
             if (connection.confirmRegistration(message.optString("deviceId"))) {
+                if (advertisedVideo != DeviceConfigStore(service).liveVideo) sendHello()
                 service.connection.registered()
                 heartbeat(socket)
             }
@@ -158,7 +169,7 @@ class DeviceWebSocketClient(
                     peer = E2eeRemoteSession(service, config, sessionId, message,
                         current = { current(socket) && secureSession === peer },
                         send = { current(socket) && send(it) },
-                        onReady = { if (secureSession === peer) service.startRemoteSession(sessionId, this) },
+                        onReady = { if (secureSession === peer) service.startRemoteSession(sessionId, this, peer.video) },
                         onInput = { if (secureSession === peer && isSecureForSession(sessionId)) handleInput(it) },
                         onClosed = { reason -> if (secureSession === peer) closeSecureSession(reason, notifyServer = true) },
                     )
@@ -190,9 +201,9 @@ class DeviceWebSocketClient(
     private fun closeSecureSession(reason: String, notifyServer: Boolean) {
         val peer = secureSession ?: return
         secureSession = null
+        if (notifyServer) send(JSONObject().put("type", "session_end").put("sessionId", peer.sessionId).put("reason", reason))
         peer.close()
         service.endRemoteSession(reason)
-        if (notifyServer) send(JSONObject().put("type", "session_end").put("sessionId", peer.sessionId).put("reason", reason))
         if (connection.registered && service.connection.isAllowed()) AgentController.publish(AgentController.State.ONLINE)
     }
 

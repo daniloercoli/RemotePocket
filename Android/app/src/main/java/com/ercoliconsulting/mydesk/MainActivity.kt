@@ -20,6 +20,8 @@ import com.ercoliconsulting.mydesk.storage.DeviceConfig
 import com.ercoliconsulting.mydesk.storage.DeviceConfigStore
 import com.ercoliconsulting.mydesk.storage.E2eeIdentityStore
 import com.ercoliconsulting.mydesk.storage.E2eeTrustStore
+import com.ercoliconsulting.mydesk.projection.ProjectionConsent
+import com.ercoliconsulting.mydesk.projection.VideoQuality
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -35,11 +37,16 @@ class MainActivity : Activity() {
     private var consentDialog: SupportDialog? = null
     private var consentDialogId: String? = null
     private var resumed = false
+    private var projectionResultId: String? = null
+    private var displayedRequest: String? = null
     private var connectionPrompt = ManualConnectionPrompt()
     private var connectionDialog: SupportDialog? = null
     private val listener: (AgentController.State) -> Unit = { renderState(it) }
     private val consentListener: (E2eeConsentController.Request?) -> Unit = { renderConsent(it) }
-    private val diagnosticsRefresh = Runnable { renderDiagnostics() }
+    private val diagnosticsRefresh = Runnable {
+        renderDiagnostics()
+        renderScreenMode(DeviceConfigStore(this))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +57,44 @@ class MainActivity : Activity() {
         store.removedServer?.let { form.reset(null, it) }
         editing = savedInstanceState?.getBoolean("editing") == true
         showOptions(savedInstanceState?.getBoolean("options") == true)
-        findViewById<View>(R.id.screen_warning).visible(Build.VERSION.SDK_INT < 30)
+        projectionResultId = savedInstanceState?.getString("projection_result")
+        for (id in listOf(R.id.mode_standard, R.id.mode_live)) click(id) {
+            if (AgentController.canEditScreenMode()) {
+                store.liveVideo = id == R.id.mode_live
+                AgentController.screenModeChanged()
+            }
+            renderScreenMode(store)
+        }
+        click(R.id.video_quality) {
+            if (AgentController.canEditScreenMode()) {
+                AlertDialog.Builder(this).setTitle(R.string.live_title)
+                    .setSingleChoiceItems(R.array.live_profiles, store.videoQuality.ordinal) { dialog, index ->
+                        if (AgentController.canEditScreenMode()) store.videoQuality = VideoQuality.entries[index]
+                        dialog.dismiss()
+                        renderScreenMode(store)
+                    }.show()
+            }
+        }
+        click(R.id.projection_allow) {
+            val id = displayedRequest ?: return@click
+            if (resumed && projectionResultId == null && ProjectionConsent.pending?.id == id) {
+                projectionResultId = id
+                ProjectionConsent.launch(this, id, 7401)
+                if (ProjectionConsent.current?.id != id) projectionResultId = null
+                renderScreenMode(store)
+            }
+        }
+        click(R.id.projection_deny) {
+            ProjectionConsent.pending?.takeIf { it.id == displayedRequest }?.stop?.invoke("projection_denied")
+        }
+        click(R.id.projection_stop) {
+            ProjectionConsent.current?.takeIf { it.service != null }?.stop?.invoke("projection_stopped")
+        }
+        click(R.id.video_notifications) {
+            if (Build.VERSION.SDK_INT >= 33 && AgentController.canEditScreenMode()) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+            }
+        }
         click(R.id.accessibility) { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
         click(R.id.pair_again) {
             AlertDialog.Builder(this)
@@ -176,6 +220,7 @@ class MainActivity : Activity() {
         super.onResume(); resumed = true; AgentController.refresh(this)
         AgentController.recheckRejectedPairing(this)
         renderDiagnostics()
+        if (ProjectionConsent.current?.service != null) showProjectionStop()
         renderConsent(E2eeConsentController.pending)
     }
     override fun onPause() {
@@ -195,14 +240,62 @@ class MainActivity : Activity() {
     override fun onRetainNonConfigurationInstance(): Any = connectionPrompt
     override fun onDestroy() { pairingCall?.cancel(); pairingCall = null; super.onDestroy() }
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("projection_result", projectionResultId)
         outState.putBoolean("editing", editing)
         outState.putBoolean("options", findViewById<View>(R.id.wake_options).visibility == View.VISIBLE)
         super.onSaveInstanceState(outState)
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 7401) return
+        val id = projectionResultId ?: return
+        projectionResultId = null
+        ProjectionConsent.result(this, id, data.takeIf { resultCode == RESULT_OK })
+    }
+
+    private fun showProjectionStop() {
+        val scroll = findViewById<ScrollView>(R.id.scroll)
+        scroll.post { if (ProjectionConsent.current?.service != null) scroll.scrollTo(0, 0) }
+    }
+
+    private fun renderScreenMode(store: DeviceConfigStore) {
+        val live = store.liveVideo
+        val editable = AgentController.canEditScreenMode()
+        findViewById<View>(R.id.screen_warning).visible(!live && Build.VERSION.SDK_INT < 30)
+        findViewById<RadioGroup>(R.id.screen_mode).check(if (live) R.id.mode_live else R.id.mode_standard)
+        findViewById<View>(R.id.mode_standard).isEnabled = editable
+        findViewById<View>(R.id.mode_live).isEnabled = editable
+        findViewById<TextView>(R.id.mode_explanation).setText(
+            if (live) R.string.live_explanation else R.string.standard_explanation)
+        findViewById<Button>(R.id.video_quality).apply {
+            visible(live)
+            isEnabled = editable
+            text = getString(R.string.live_quality, resources.getStringArray(R.array.live_profiles)[store.videoQuality.ordinal])
+        }
+        findViewById<View>(R.id.video_notifications).visible(live && editable && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+        val stop = findViewById<View>(R.id.projection_stop)
+        val sharing = ProjectionConsent.current?.service != null
+        if (sharing && stop.visibility != View.VISIBLE) showProjectionStop()
+        stop.visible(sharing)
+        val request = ProjectionConsent.pending
+        val card = findViewById<View>(R.id.projection_request)
+        card.visible(request != null)
+        if (request != null) {
+            findViewById<TextView>(R.id.projection_details).text =
+                getString(R.string.live_details, request.browser.chunked(8).joinToString(" "))
+            if (displayedRequest != request.id) {
+                card.post { card.requestRectangleOnScreen(Rect(0, 0, card.width, card.height), true) }
+            }
+        }
+        displayedRequest = request?.id
+    }
+
     private fun renderState(state: State) {
         renderDiagnostics()
         val store = DeviceConfigStore(this)
+        renderScreenMode(store)
         val config = store.load()
         val paired = config != null
         val removed = !paired && store.removedServer != null

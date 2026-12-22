@@ -1,11 +1,13 @@
 # End-to-end sessions
 
-RemotePocket uses an authenticated WebRTC DataChannel for screen images and
-control input. HTTPS/WSS carries login, device-password authorization, signed
+RemotePocket uses an authenticated WebRTC DataChannel for control input and
+Standard screenshots. Live HD sends a separate video track over DTLS-SRTP.
+HTTPS/WSS carries login, device-password authorization, signed
 signaling and session leases. The backend no longer accepts screenshot packets
 or input commands over WebSocket; incompatible agents must be updated.
 
-The protocol is [rp-e2ee-v1](../../protocol/e2ee-v1.md). The implementation uses
+The profiles are [rp-e2ee-v1](../../protocol/e2ee-v1.md) and
+[rp-e2ee-v2](../../protocol/e2ee-v2.md). The implementation uses
 ECDSA P-256 application identities and native WebRTC DTLS/SCTP. PQC qualification
 is deferred until E2EE has completed field validation.
 
@@ -18,8 +20,10 @@ is deferred until E2EE has completed field validation.
 4. Choose **Apri sessione** with the device password while the phone is online.
    Keep Android open. Check that the **browser fingerprint** and **phone
    fingerprint** each match the corresponding value on both ends before approving.
-5. Screen images and control become available after authenticated negotiation.
-   Later sessions from the approved browser need no repeat association.
+5. In Standard, screen images and control become available after authenticated
+   negotiation. In Live HD, confirm sharing on the phone and wait for the first
+   decoded frame. Approval of a browser persists across sessions. Approval of
+   screen capture applies to a single Live HD session.
 
 ## Authorize another browser
 
@@ -75,13 +79,20 @@ their authorization every 5 seconds; an unrenewed 15-second lease closes E2EE.
 WSS loss, logout, session end, local pause or revocation also closes the data channel.
 No fallback sends content through the old plaintext path.
 
-Screens use bounded 16 KiB binary chunks, with one frame under assembly and a
+Standard screenshots use bounded 16 KiB binary chunks, with one frame under assembly and a
 2 MiB sender queue budget. Input JSON is bounded to 64 KiB and has an increasing
 session sequence. Android validates commands locally; the backend cannot inspect
 their plaintext. The browser acknowledges each complete screenshot on the
 same DataChannel. While a frame is in flight only the newest
 pending capture is retained. See the [protocol](../../protocol/e2ee-v1.md#data-channel)
 for compatibility with older clients.
+
+Live HD requires the 0.4.0 Android app and a v2-capable server and console.
+A stale console or mismatched capabilities can produce `SCREEN_MODE_MISMATCH`.
+Android starts capture and accepts control only after local MediaProjection
+consent. The console waits for the first decoded video frame before enabling
+input. Denial or revocation closes the session. Existing v1 devices still use
+Standard. See the [upgrade checks](../README.md#upgrade-to-live-hd).
 
 ## Verification
 
@@ -99,6 +110,23 @@ Additional targets exercise actual native/browser DTLS:
   API 30+ emulator. The target starts a temporary local backend and uses the
   shipped console and Android client. Its instrumentation-only fixture approves
   the test browser; no approval bypass exists in shipped app code.
+
+For Live HD, use a disposable API 35 emulator with a 1080 × 2400 display
+and set `E2EE_TEST_VIDEO` to `accept`, `deny`, `lock` or `repeat`. The driver selects
+the mode in the app and taps the actual Android system dialog. The positive
+cases check video decoding, rotation, gestures, Home and capture shutdown.
+The repeat case stops sharing locally and checks that a trusted browser still
+needs a fresh decision on the next session.
+Leave the variable unset for JPEG. Set `E2EE_TEST_MOBILE=1` for the touch UI.
+
+For an isolated relay test, run a temporary coturn listener bound to host
+loopback on TCP port 19348, with ephemeral REST credentials and a fresh
+test-only secret. Forward that port to the disposable emulator with
+`adb -s emulator-5554 reverse tcp:19348 tcp:19348`. Supply the same temporary
+secret through `E2EE_TEST_LOCAL_TURN_SECRET`. The test forces relay-only ICE
+and checks the actual selected pair. Remove the mapping with
+`adb -s emulator-5554 reverse --remove tcp:19348` after the test. Keep
+production TURN credentials out of the test environment.
 
 The Android target defaults to `emulator-5554` and `http://10.0.2.2:8765`; override
 `E2EE_TEST_SERIAL`, `E2EE_TEST_PORT`, `E2EE_TEST_PYTHON`, `E2EE_TEST_ADB` or

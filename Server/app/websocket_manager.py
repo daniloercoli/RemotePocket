@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
 
-from app.e2ee import HANDSHAKE_TIMEOUT_SECONDS, LEASE_SECONDS
+from app.e2ee import HANDSHAKE_TIMEOUT_SECONDS, LEASE_SECONDS, PROTOCOL
 
 if TYPE_CHECKING:
     from app.websocket_relay import WebSocketRelay
@@ -37,6 +37,7 @@ class SessionRoute:
     answer_received: bool = False
     console_ready: bool = False
     device_ready: bool = False
+    protocol: str = PROTOCOL
 
     @property
     def ready(self):
@@ -197,12 +198,17 @@ class WebSocketManager:
         return ended
 
     def bind_session(
-        self, session_id: str, device_id: str, console_connection_id: str
+        self,
+        session_id: str,
+        device_id: str,
+        console_connection_id: str,
+        *,
+        protocol: str = PROTOCOL,
     ) -> None:
         if session_id not in self.session_routes and self.metrics:
             self.metrics.record_session_event("opened")
         self.session_routes[session_id] = SessionRoute(
-            session_id, device_id, console_connection_id
+            session_id, device_id, console_connection_id, protocol=protocol
         )
         # Broadcast session bind event to other servers
         if self.relay:

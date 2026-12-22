@@ -92,7 +92,7 @@ function nativeChannelHarness() {
   };
 }
 
-async function negotiatingSession() {
+async function negotiatingSession(onDiagnostic) {
   const native = nativeChannelHarness();
   const {api} = load(undefined, native.environment);
   const browser = await api.createIdentity(), phone = await api.createIdentity();
@@ -101,7 +101,7 @@ async function negotiatingSession() {
   const session = new api.Session({sessionId: "ses_test", deviceId: "dev_test", identity: browser,
     devicePin: phone.browserId, protocol: "rp-e2ee-v1", iceServers: [], iceTransportPolicy: "all", leaseSeconds: 15,
     onSignal: value => {offers.push(value); return true;}, onControl: value => {controls.push(value); return true;},
-    onFrame: value => frames.push(value), onReady: () => ready++, onClose: value => failures.push(value)});
+    onDiagnostic, onFrame: value => frames.push(value), onReady: () => ready++, onClose: value => failures.push(value)});
   await session.start();
   const answer = async changes => {
     const message = {type: "e2ee_signal", kind: "answer", sessionId: "ses_test", deviceId: "dev_test",
@@ -113,6 +113,17 @@ async function negotiatingSession() {
   const open = async () => {await session.acceptSignal(await answer()); native.peers[0].channel.open();};
   return {api, native, session, browser, phone, offers, controls, frames, failures, answer, open, ready: () => ready};
 }
+
+test("failing diagnostic observer cannot interrupt negotiation or enable early input", async () => {
+  const events = [];
+  const app = await negotiatingSession(event => {events.push(event); throw new Error("observer unavailable");});
+  assert.equal(app.session.ready, false);
+  await app.open();
+  assert.equal(app.ready(), 1);
+  assert.equal(app.failures.length, 0);
+  assert.ok(events.includes("sent") && events.includes("verified") && events.includes("ready"));
+  app.session.close();
+});
 
 function framePacket(frameId = 1, sessionId = "ses_test") {
   const header = Buffer.from(JSON.stringify({type: "screen_frame", sessionId, frameId, width: 10, height: 20, format: "jpeg"}));
@@ -207,6 +218,26 @@ test("public-key base64 rejects noncanonical and oversized encodings", () => {
   assert.deepEqual([...api.decode("AQI")], [1, 2]);
   for (const value of ["", "AQID\n", "AQI=", "A===", "AB", "A".repeat(5500)]) {
     assert.throws(() => api.decode(value));
+  }
+});
+
+test("v2 binds exactly one Android video track to the authenticated data transport", async () => {
+  const {api} = load();
+  const sdp = ["v=0", "a=group:BUNDLE 0 1", "m=video 9 UDP/TLS/RTP/SAVPF 96",
+    "a=mid:0", "a=recvonly", "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "a=mid:1",
+    "a=fingerprint:sha-256 " + "12:".repeat(31) + "12", ""].join("\r\n");
+  const message = {kind: "offer", deviceId: "dev_test", sessionId: "ses_test", sdp,
+    nonce: "b".repeat(64), browserKeyId: "a".repeat(64), offerHash: "c".repeat(64)};
+  assert.match(await api.transcript(message, true), /^RP-E2EE-SDP-2\noffer\n/);
+  assert.match(await api.transcript({...message, kind: "answer", sdp: sdp.replace("recvonly", "sendonly")}, true),
+    /^RP-E2EE-SDP-2\nanswer\n/);
+  await assert.rejects(api.transcript(message));
+  await assert.rejects(api.transcript({...message, kind: "answer"}, true));
+  for (const invalid of [offerSdp, sdp.replace("recvonly", "sendrecv"), sdp.replace("video 9", "video 0"),
+    sdp.replace("UDP/TLS/RTP/SAVPF", "RTP/AVP"), sdp.replace("BUNDLE 0 1", "BUNDLE 0"),
+    sdp.replace("mid:0", "mid:1"), sdp + "m=audio 9 UDP/TLS/RTP/SAVPF 96\r\n",
+    sdp + "a=fingerprint:sha-256 " + "23:".repeat(31) + "23\r\n"]) {
+    await assert.rejects(api.transcript({...message, sdp: invalid}, true));
   }
 });
 

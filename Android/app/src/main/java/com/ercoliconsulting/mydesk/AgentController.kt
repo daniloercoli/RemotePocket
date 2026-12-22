@@ -147,6 +147,13 @@ object AgentController {
 
     fun canEditDiagnostics() = state != State.ACTIVE && (service?.remoteConsentDelayMs() ?: 0L) == 0L
 
+    fun canEditScreenMode() = canEditDiagnostics() && service?.connection?.client?.sessionPendingOrActive() != true
+
+    fun screenModeChanged() {
+        service?.connection?.client?.refreshScreenMode()
+        publish(state)
+    }
+
     fun canConnectManually(): Boolean = (state == State.WAITING || state == State.SETUP_REQUIRED) &&
         service?.connection?.canConnectManually() == true
 

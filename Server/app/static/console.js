@@ -23,6 +23,7 @@ const state = {
   activeSessionId: "",
   sessionId: "",
   devices: [],
+  deviceSearch: "",
   deletedDeviceIds: new Set(),
   pendingWakes: new Set(),
   authEpoch: 0,
@@ -154,6 +155,7 @@ async function getJson(url) {
 }
 
 function clearCredentials(message = "Accedi nuovamente.", {automatic = false, preserveStored = false} = {}) {
+  globalThis.RemotePocketDiagnostics?.clear();
   state.authEpoch += 1;
   // Automatic expiry invalidates session requests, but can precede the HTTP
   // response carrying newly generated MFA recovery codes for this account.
@@ -183,7 +185,8 @@ function clearCredentials(message = "Accedi nuovamente.", {automatic = false, pr
   $("pairingCode").textContent = "Nessun codice generato.";
   $("connectionBadge").textContent = "non connesso";
   $("connectionBadge").className = "status";
-  for (const id of ["username", "password", "email", "loginCode", "textInput", "deviceSearch", "deviceStatus"]) $(id).value = "";
+  resetDeviceFilters();
+  for (const id of ["username", "password", "email", "loginCode", "textInput"]) $(id).value = "";
   $("mfaLogin").hidden = true;
   if (typeof clearAccountState === "function") clearAccountState({preserveRecovery: automatic});
   updateUI("signedOut", {message, automatic});
@@ -397,7 +400,9 @@ function handleWsMessage(message) {
   } else if (message.type === "session_started") {
     if (state.deletedDeviceIds.has(message.deviceId)) return;
     const pending = state.pendingDeviceAuth.get(message.deviceId);
-    if (!pending || pending.ws !== state.ws || !pending.serverProof || pending.serverProof !== message.serverProof) {
+    if (!pending || pending.ws !== state.ws || !pending.serverProof || pending.serverProof !== message.serverProof ||
+        (message.protocol === "rp-e2ee-v2") !== !!pending.video) {
+      pending?.report?.("end", "server_proof");
       state.ws?.close();
       clearSession("Verifica del server fallita. Riconnetti la console.");
       return;
@@ -405,9 +410,11 @@ function handleWsMessage(message) {
     forgetDeviceAuth(message.deviceId);
     if (!state.sessions.has(message.sessionId)) {
       state.sessions.set(message.sessionId, {sessionId: message.sessionId, deviceId: message.deviceId,
-        frameWidth: 0, frameHeight: 0, frameId: -1, lastFrameUrl: null, closing: false});
+        video: pending.video, frameWidth: 0, frameHeight: 0, frameId: -1, lastFrameUrl: null, closing: false});
     }
     const session = state.sessions.get(message.sessionId);
+    session.report = pending.report;
+    session.report?.("authorized");
     selectSession(message.sessionId);
     updateUI("sessionOpened");
     const card = Array.from($("devices").children || []).find(node => node.dataset.id === message.deviceId);
@@ -415,22 +422,44 @@ function handleWsMessage(message) {
     return beginSessionE2ee(session, message, pending);
   } else if (message.type === "e2ee_signal") {
     return state.sessions.get(message.sessionId)?.e2ee?.acceptSignal(message);
+  } else if (message.type === "e2ee_ready") {
+    const session = state.sessions.get(message.sessionId);
+    session?.report?.("confirmed");
+    if (session?.video) {
+      session.projectionReady = true;
+      if (session.sessionId === state.activeSessionId) showSession();
+    }
   } else if (message.type === "heartbeat_ack") {
-    state.sessions.get(message.sessionId)?.e2ee?.acknowledgeLease(message.leaseSeconds);
+    const session = state.sessions.get(message.sessionId);
+    session?.e2ee?.acknowledgeLease(message.leaseSeconds);
+    if (message.leaseSeconds === 15) session?.report?.("renewed");
   } else if (message.type === "session_end") {
-    closeSession(message.sessionId);
+    const ended = state.sessions.get(message.sessionId);
+    closeSession(message.sessionId, message.reason);
     const reasons = {
+      projection_denied: "Condivisione rifiutata sul telefono. Sessione Live HD chiusa.",
+      projection_stopped: "Condivisione interrotta sul telefono.",
+      projection_failed: "Impossibile avviare Live HD. Controlla il telefono e riprova.",
       device_deleted: "Sessione chiusa per eliminazione del dispositivo.",
       console_trust_revoked: "Accesso revocato sul telefono. Alla prossima sessione dovrai approvare di nuovo il browser.",
       console_not_approved: "Browser non approvato. Riapri la sessione con l’app Android in primo piano.",
     };
-    log(Object.hasOwn(reasons, message.reason) ? reasons[message.reason] : `Sessione chiusa: ${message.reason}`);
+    const reason = Object.hasOwn(reasons, message.reason) ? reasons[message.reason] : null;
+    if (ended?.video && reason) {
+      const card = Array.from($("devices").children || []).find(node => node.dataset.id === ended.deviceId);
+      if (card) card.querySelector("[data-error]").textContent = reason;
+    }
+    log(reason || `Sessione chiusa: ${message.reason}`);
   } else if (message.type === "session_error" || message.type === "error_event") {
+    if (!message.sessionId) state.pendingDeviceAuth.get(message.deviceId)?.report?.("end", message.code);
     forgetDeviceAuth(message.deviceId);
-    if (message.sessionId) closeSession(message.sessionId);
+    if (message.sessionId) closeSession(message.sessionId, message.code);
     const errorText = message.message || message.code || "Errore sessione";
     const card = Array.from($("devices").children || []).find(node => node.dataset.id === message.deviceId);
-    if (card) card.querySelector("[data-error]").textContent = errorText;
+    if (card) {
+      card.querySelector("[data-error]").textContent = errorText;
+      updateStartButton(card, state.devices.find(device => device.id === message.deviceId));
+    }
     log(errorText);
   }
 }
@@ -438,10 +467,10 @@ function handleWsMessage(message) {
 async function beginSessionE2ee(session, settings, pending) {
   const epoch = state.authEpoch, ws = state.ws;
   const current = () => state.authEpoch === epoch && state.ws === ws && state.sessions.get(session.sessionId) === session;
-  const failed = message => {
+  const failed = (message, diagnosticCode) => {
     if (!current()) return;
     sendWs({type: "session_end", sessionId: session.sessionId, reason: "e2ee_failed"});
-    closeSession(session.sessionId);
+    closeSession(session.sessionId, diagnosticCode);
     const card = Array.from($("devices").children || []).find(node => node.dataset.id === session.deviceId);
     if (card) card.querySelector("[data-error]").textContent = message;
     log(message);
@@ -449,10 +478,12 @@ async function beginSessionE2ee(session, settings, pending) {
   try {
     if (!pending.e2eeIdentity || !pending.devicePin) throw new Error("Verifica l’impronta Android e autorizza nuovamente questo browser.");
     session.e2ee = new RemotePocketE2EE.Session({sessionId: session.sessionId, deviceId: session.deviceId,
+      onDiagnostic: session.report,
       identity: pending.e2eeIdentity, devicePin: pending.devicePin, protocol: settings.protocol,
       iceServers: settings.iceServers, iceTransportPolicy: settings.iceTransportPolicy, leaseSeconds: settings.leaseSeconds,
       onSignal: message => current() && sendWs(message), onControl: message => current() && sendWs(message),
       onFrame: packet => {if (current()) handleBinaryMessage(packet, session.sessionId);},
+      onVideo: stream => {if (current()) session.stream = stream;},
       onReady: () => {
         if (!current()) return;
         clearVerificationNotice(session);
@@ -487,7 +518,7 @@ function handleBinaryMessage(buffer, authenticatedSessionId) {
       throw new Error("Invalid screen frame header");
     }
     const session = state.sessions.get(header.sessionId);
-    if (!session || session.sessionId !== authenticatedSessionId || !session.e2ee?.ready ||
+    if (!session || session.video || session.sessionId !== authenticatedSessionId || !session.e2ee?.ready ||
         session.closing || header.frameId <= session.frameId) return;
 
     session.frameWidth = header.width;
@@ -495,6 +526,7 @@ function handleBinaryMessage(buffer, authenticatedSessionId) {
     session.frameId = header.frameId;
     const jpegData = new Uint8Array(buffer, 4 + headerLength);
     const url = URL.createObjectURL(new Blob([jpegData], {type: "image/jpeg"}));
+    if (!session.lastFrameUrl) session.report?.("frame");
     if (session.lastFrameUrl) URL.revokeObjectURL(session.lastFrameUrl);
     session.lastFrameUrl = url;
     if (state.activeSessionId === session.sessionId) showSession();
@@ -610,7 +642,7 @@ async function saveDeviceTrust(deviceId, card) {
     for (const session of [...state.sessions.values()]) {
       if (session.deviceId === deviceId) {
         sendWs({type: "session_end", sessionId: session.sessionId, reason: "identity_changed"});
-        closeSession(session.sessionId);
+        closeSession(session.sessionId, "identity_changed");
       }
     }
   }
@@ -630,6 +662,7 @@ function removeDevice(deviceId) {
   if (state.deletedDeviceIds.has(deviceId)) return;
   // Lists and presence updates already in flight must not restore a deleted card.
   state.deletedDeviceIds.add(deviceId);
+  globalThis.RemotePocketDiagnostics?.forget(deviceId);
   forgetDeviceAuth(deviceId);
   state.pendingWakes.delete(deviceId);
   for (const session of [...state.sessions.values()]) {
@@ -670,12 +703,26 @@ async function deleteDevice(deviceId, button) {
   } finally { button.disabled = false; }
 }
 
+function resetDeviceFilters() {
+  state.deviceSearch = "";
+  $("deviceSearch").value = "";
+  $("deviceStatus").value = "";
+}
+
+function updateStartButton(card, device) {
+  card.querySelector("[data-start]").disabled = device?.status !== "online" || state.pendingDevices.has(device.id) ||
+    Array.from(state.sessions.values()).some(session => session.deviceId === device.id);
+}
+
 function renderDevices(devices) {
   devices = devices.filter(device => !state.deletedDeviceIds.has(device.id));
   state.devices = devices;
   const root = $("devices");
   const existing = new Map(Array.from(root.children || []).map(node => [node.dataset.id, node]));
-  const search = ($("deviceSearch").value || "").toLocaleLowerCase();
+  // A password manager may silently fill the search field with the account email.
+  const field = $("deviceSearch");
+  if (field.value !== state.deviceSearch) field.value = state.deviceSearch;
+  const search = state.deviceSearch.trim().toLocaleLowerCase();
   const status = $("deviceStatus").value;
   const sorted = [...devices].sort((a, b) => $("deviceSort").value === "seen"
     ? (b.last_seen_at || "").localeCompare(a.last_seen_at || "") : a.name.localeCompare(b.name));
@@ -716,6 +763,7 @@ function renderDevices(devices) {
           <p>Invia il testo tramite SMS o Telegram. Quando il dispositivo è online, apri la sessione con la sua password.</p>
           <p data-wake-status role="status"></p>
         </div>
+        <button type="button" class="diagnostic-link" data-diagnostic aria-haspopup="dialog" hidden></button>
         <details data-device-settings><summary>Dettagli e impostazioni</summary>
           <div data-edit-device>
             <label>Nome del dispositivo<input data-name="${escapeHtml(device.id)}" maxlength="200" /></label>
@@ -731,7 +779,7 @@ function renderDevices(devices) {
     item.querySelector("h3").textContent = device.name;
     item.querySelector(".status").textContent = ({online: "Online", offline: "Offline", in_session: "In sessione", revoked: "Revocato"})[device.status] || "Sconosciuto";
     item.querySelector(".status").className = "status " + (["online", "offline", "in_session", "revoked"].includes(device.status) ? device.status : "");
-    item.querySelector("[data-start]").disabled = device.status !== "online" || state.pendingDevices.has(device.id) || Array.from(state.sessions.values()).some(session => session.deviceId === device.id);
+    updateStartButton(item, device);
     item.querySelector("[data-revoke]").disabled = !!device.revoked_at;
     item.querySelector("[data-rename]").disabled = !!device.revoked_at;
     item.querySelector("[data-e2ee-save]").disabled = !!device.revoked_at;
@@ -763,6 +811,7 @@ function renderDevices(devices) {
     }
     const displayDate = value => value ? new Date(value).toLocaleString("it-IT") : "Mai collegato";
     item.querySelector("pre").textContent = `ID dispositivo: ${device.id}\nAssociato: ${displayDate(device.created_at)}\nUltima presenza: ${displayDate(device.last_seen_at)}`;
+    if (usesLiveVideo(device)) item.querySelector("[data-mode]").textContent += " · Live HD con conferma sul telefono";
     if (!device.wake_configured && !device.revoked_at) item.querySelector("[data-mode]").textContent += " · Attivazione SMS/Telegram da configurare nell’app.";
     item.hidden = (!!status && status !== device.status) || !`${device.name} ${device.id}`.toLocaleLowerCase().includes(search);
     // Move existing nodes without replacing editable fields.
@@ -771,6 +820,7 @@ function renderDevices(devices) {
     existing.delete(device.id);
   }
   for (const node of existing.values()) node.remove();
+  globalThis.RemotePocketDiagnostics?.sync();
   globalThis.RemotePocketDevicePasswords?.refresh();
   updateUI("devicesChanged");
 }
@@ -827,6 +877,12 @@ function sendWs(message) {
   const session = state.sessions.get(message.sessionId);
   if (message.type.startsWith("input_")) {
     if (!session || session.closing || session.sessionId !== state.activeSessionId || !session.e2ee?.ready) return;
+    if (session.video) {
+      if (!session.projectionReady || !session.frameWidth || $("screenVideo").hidden) return;
+      if (message.type === "input_swipe") {
+        message = {...message, screenWidth: session.frameWidth, screenHeight: session.frameHeight};
+      }
+    }
     return session.e2ee.sendInput(message);
   }
   if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
@@ -852,26 +908,31 @@ function deviceAuthIsCurrent(deviceId, pending) {
     state.ws === pending.ws && state.authEpoch === pending.epoch;
 }
 
-function failDeviceAuth(deviceId, pending, message) {
+function failDeviceAuth(deviceId, pending, message, diagnosticCode) {
   if (!deviceAuthIsCurrent(deviceId, pending)) return;
-  handleWsMessage({type: "session_error", deviceId, message});
-  const card = Array.from($("devices").children || []).find(node => node.dataset.id === deviceId);
-  if (card) card.querySelector("[data-start]").disabled = false;
+  handleWsMessage({type: "session_error", deviceId, message, code: diagnosticCode});
+}
+
+function usesLiveVideo(device) {
+  return device?.capabilities?.e2eeProtocol === "rp-e2ee-v2" && device.capabilities.mediaProjection === true;
 }
 
 async function startDeviceSession(deviceId, field) {
   if (state.pendingDevices.has(deviceId)) return;
+  const video = usesLiveVideo(state.devices.find(device => device.id === deviceId));
+  const report = globalThis.RemotePocketDiagnostics?.start(deviceId, video);
   if (!globalThis.crypto?.subtle) {
+    report?.("end", "crypto_unavailable");
     field.value = "";
     throw new Error("Per aprire una sessione usa la console su HTTPS o localhost.");
   }
-  const pending = {ws: state.ws, epoch: state.authEpoch, clientNonce: DeviceAuth.nonce(), key: null};
+  const pending = {ws: state.ws, epoch: state.authEpoch, clientNonce: DeviceAuth.nonce(), key: null, report, video};
   globalThis.RemotePocketDevicePasswords?.capture(deviceId, field, pending);
   const bytes = new TextEncoder().encode(field.value);
   field.value = "";
   state.pendingDevices.add(deviceId);
   state.pendingDeviceAuth.set(deviceId, pending);
-  pending.timer = setTimeout(() => failDeviceAuth(deviceId, pending, "Autenticazione scaduta. Riprova."), 60000);
+  pending.timer = setTimeout(() => failDeviceAuth(deviceId, pending, "Autenticazione scaduta. Riprova.", "auth_timeout"), 60000);
   try {
     if (typeof RemotePocketE2EE === "undefined") throw new Error("Protezione end-to-end non disponibile in questa console.");
     const ownerId = e2eeAccountId();
@@ -880,18 +941,20 @@ async function startDeviceSession(deviceId, field) {
     ]);
     if (!deviceAuthIsCurrent(deviceId, pending)) return;
     if (!pin) {
+      report?.("end", "missing_pin");
       const card = field.closest?.(".device-card");
       if (card) toggleBrowserSetup(card, true);
       throw new Error("Per autorizzare questo browser salva prima l’impronta del telefono. Non serve un nuovo codice.");
     }
     pending.e2eeIdentity = identity;
     pending.devicePin = pin;
+    report?.("identity");
     const key = await DeviceAuth.importPassword(bytes);
     if (!deviceAuthIsCurrent(deviceId, pending)) return;
     pending.key = key;
     if (!sendWs({type: "session_challenge_request", deviceId, clientNonce: pending.clientNonce})) {
-      failDeviceAuth(deviceId, pending, "WebSocket console non connessa.");
-    }
+      failDeviceAuth(deviceId, pending, "WebSocket console non connessa.", "ws_closed");
+    } else report?.("requested");
   } catch (error) {
     failDeviceAuth(deviceId, pending, error.message || "Autenticazione dispositivo non disponibile.");
   } finally { bytes.fill(0); }
@@ -901,6 +964,7 @@ async function answerDeviceChallenge(message) {
   const pending = state.pendingDeviceAuth.get(message.deviceId);
   if (!pending || !pending.key || pending.busy || !deviceAuthIsCurrent(message.deviceId, pending)) return;
   pending.busy = true;
+  pending.report?.("challenge");
   const key = pending.key;
   pending.key = null;
   try {
@@ -913,9 +977,10 @@ async function answerDeviceChallenge(message) {
     if (!deviceAuthIsCurrent(message.deviceId, pending)) return;
     pending.serverProof = result.serverProof;
     if (!sendWs({type: "session_start_request", deviceId: message.deviceId,
+      ...(pending.video ? {videoProtocol: "rp-e2ee-v2"} : {}),
       challengeId: message.challengeId, proof: result.proof})) {
-      failDeviceAuth(message.deviceId, pending, "WebSocket console non connessa.");
-    }
+      failDeviceAuth(message.deviceId, pending, "WebSocket console non connessa.", "ws_closed");
+    } else pending.report?.("proof");
   } catch {
     failDeviceAuth(message.deviceId, pending, "Challenge dispositivo non valida.");
   }
@@ -978,7 +1043,7 @@ function showConnectionStats(session) {
   showPath(null);
   const bandwidth = $("connectionBandwidth");
   bandwidth.textContent = "—";
-  bandwidth.title = "Ricezione e invio sul canale dati";
+  bandwidth.title = session?.video ? "Video ricevuto e comandi inviati" : "Ricezione e invio sul canale dati";
   if (!channel?.connectionPath) return;
 
   let time = performance.now(), received = channel.receivedBytes, sent = channel.sentBytes;
@@ -990,13 +1055,17 @@ function showConnectionStats(session) {
     try { path = await channel.connectionPath(); }
     catch { path = null; }
     pending = false;
-    if (connectionMonitor === monitor && channel.ready) showPath(path);
+    if (connectionMonitor === monitor && channel.ready) {
+      showPath(path);
+      if (session.video && session.frameWidth) showVideoInfo(session);
+      if (path?.route) session.report?.("path", path.route);
+    }
   }
   samplePath();
   monitor.timer = setInterval(() => {
     if (connectionMonitor !== monitor || !channel.ready) return;
     const now = performance.now(), elapsed = now - time;
-    // Measure application bytes in both directions, including binary chunk headers.
+    // Measure JPEG chunks or inbound video payload, plus outgoing controls.
     const down = (channel.receivedBytes - received) * 8000 / elapsed;
     const up = (channel.sentBytes - sent) * 8000 / elapsed;
     time = now;
@@ -1008,8 +1077,44 @@ function showConnectionStats(session) {
   }, 2000);
 }
 
+function showVideoInfo(session) {
+  const {videoCodec, videoFps} = session.e2ee;
+  $("frameInfo").textContent = ["Live HD", `${session.frameWidth}×${session.frameHeight}`, videoCodec,
+    Number.isFinite(videoFps) ? `${videoFps} fps` : ""].filter(Boolean).join(" · ");
+}
+
+function showVideo(session) {
+  const video = $("screenVideo");
+  const stream = session?.video && !session.closing && session.e2ee?.ready && session.projectionReady
+    ? session.stream : null;
+  if ((video.srcObject || null) !== stream) {
+    video.onresize = video.onloadeddata = null;
+    if (stream) {
+      session.frameWidth = session.frameHeight = 0;
+      video.onresize = video.onloadeddata = () => {
+        if (video.srcObject !== stream || state.activeSessionId !== session.sessionId ||
+            video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+        if (!session.frameWidth) session.report?.("frame");
+        session.frameWidth = video.videoWidth;
+        session.frameHeight = video.videoHeight;
+        showSession();
+      };
+      video.muted = true;
+    }
+    video.srcObject = stream;
+  }
+  video.hidden = !(stream && session.frameWidth);
+  $("videoPending").hidden = !session?.video || !session.e2ee?.ready || !video.hidden || session.closing;
+  if (!$("videoPending").hidden) {
+    $("videoStatus").textContent = session.projectionReady ? "In attesa del primo fotogramma…"
+      : "Apri RemotePocket sul telefono e conferma la condivisione dello schermo in Android.";
+  }
+}
+
 function showSession() {
   const session = state.sessions.get(state.activeSessionId);
+  globalThis.RemotePocketDiagnostics?.select(session?.deviceId);
+  showVideo(session);
   showConnectionStats(session);
   const gesture = state.screenGesture;
   if (gesture && (session !== gesture.session || session.closing ||
@@ -1021,14 +1126,16 @@ function showSession() {
   state.lastFrameUrl = session?.lastFrameUrl || null;
   $("sessionTitle").textContent = session ? `Sessione ${state.devices.find(device => device.id === session.deviceId)?.name || session.deviceId}` : "Nessuna sessione";
   $("screenImage").hidden = !state.lastFrameUrl;
-  $("screenEmpty").hidden = !!state.lastFrameUrl;
+  $("screenEmpty").hidden = !!state.lastFrameUrl || !$("screenVideo").hidden || !$("videoPending").hidden;
   if (state.lastFrameUrl) $("screenImage").src = state.lastFrameUrl;
   else $("screenImage").removeAttribute("src");
   $("frameInfo").textContent = session?.lastFrameUrl ? `frame ${session.frameId} - ${session.frameWidth}x${session.frameHeight}`
     : session ? (session.e2ee?.ready ? "canale verificato · attesa schermo" : "verifica end-to-end in corso") : "nessun frame";
   $("endSessionButton").disabled = !session || session.closing;
-  $("sendTextButton").disabled = !session || session.closing || !session.e2ee?.ready;
-  document.querySelectorAll("[data-action]").forEach(button => { button.disabled = !session || session.closing || !session.e2ee?.ready; });
+  if (!$("screenVideo").hidden) showVideoInfo(session);
+  const disabled = !session || !!session.closing || !session.e2ee?.ready || (!!session.video && $("screenVideo").hidden);
+  $("sendTextButton").disabled = disabled;
+  document.querySelectorAll("[data-action]").forEach(button => { button.disabled = disabled; });
 }
 
 function selectSession(id) {
@@ -1037,10 +1144,13 @@ function selectSession(id) {
   renderTabs();
 }
 
-function closeSession(id) {
+function closeSession(id, reason) {
   const session = state.sessions.get(id);
   if (!session) return;
+  session.report?.("end", session.closing ? "user_closed" : reason);
   state.sessions.delete(id);
+  const card = Array.from($("devices").children || []).find(node => node.dataset.id === session.deviceId);
+  if (card) updateStartButton(card, state.devices.find(device => device.id === session.deviceId));
   clearVerificationNotice(session);
   session.e2ee?.close();
   if (session.lastFrameUrl) URL.revokeObjectURL(session.lastFrameUrl);
@@ -1053,11 +1163,15 @@ function clearSession(reason) {
   const sessions = [...state.sessions.values()];
   state.sessions.clear();
   for (const session of sessions) {
+    session.report?.("end", session.closing ? "user_closed" : "ws_closed");
     clearVerificationNotice(session);
     session.e2ee?.close();
     if (session.lastFrameUrl) URL.revokeObjectURL(session.lastFrameUrl);
   }
-  for (const deviceId of state.pendingDeviceAuth.keys()) forgetDeviceAuth(deviceId);
+  for (const [deviceId, pending] of state.pendingDeviceAuth) {
+    pending.report?.("end", "ws_closed");
+    forgetDeviceAuth(deviceId);
+  }
   state.pendingDevices.clear();
   state.activeSessionId = "";
   showSession();
@@ -1153,8 +1267,8 @@ $("devices").onclick = async (event) => {
 function cancelScreenGesture() {
   const gesture = state.screenGesture;
   state.screenGesture = null;
-  if (gesture && $("screenImage").hasPointerCapture?.(gesture.pointerId)) {
-    $("screenImage").releasePointerCapture(gesture.pointerId);
+  if (gesture && gesture.element.hasPointerCapture?.(gesture.pointerId)) {
+    gesture.element.releasePointerCapture(gesture.pointerId);
   }
 }
 
@@ -1176,7 +1290,7 @@ $("screenImage").onpointerdown = event => {
       event.clientX < rect.left || event.clientX > rect.left + rect.width ||
       event.clientY < rect.top || event.clientY > rect.top + rect.height) return;
   event.preventDefault();
-  state.screenGesture = {session, ws: state.ws, pointerId: event.pointerId,
+  state.screenGesture = {session, element: event.currentTarget, ws: state.ws, pointerId: event.pointerId,
     width: session.frameWidth, height: session.frameHeight, rect,
     clientX: event.clientX, clientY: event.clientY, startedAt: event.timeStamp, moved: false};
   state.screenGesture.from = screenPoint(event, state.screenGesture);
@@ -1213,6 +1327,9 @@ $("screenImage").onpointerup = event => {
 $("screenImage").onpointercancel = $("screenImage").onlostpointercapture = event => {
   if (state.screenGesture?.pointerId === event.pointerId) cancelScreenGesture();
 };
+for (const name of ["onpointerdown", "onpointermove", "onpointerup", "onpointercancel", "onlostpointercapture"]) {
+  $("screenVideo")[name] = $("screenImage")[name];
+}
 globalThis.addEventListener?.("blur", cancelScreenGesture);
 document.addEventListener?.("visibilitychange", () => { if (document.hidden) cancelScreenGesture(); });
 
@@ -1247,7 +1364,20 @@ if (state.token) {
   });
 }
 
-for (const id of ["deviceSearch", "deviceStatus", "deviceSort"]) $(id).oninput = () => renderDevices(state.devices);
+$("deviceFilters").onsubmit = event => event.preventDefault();
+$("deviceSearch").oninput = event => {
+  const field = event.currentTarget;
+  if (event.isTrusted && field === document.activeElement && !field.matches(":is(:autofill, :-webkit-autofill)")) {
+    state.deviceSearch = field.value;
+  }
+  renderDevices(state.devices);
+};
+for (const id of ["deviceStatus", "deviceSort"]) $(id).oninput = () => renderDevices(state.devices);
+$("clearDeviceFilters").onclick = () => {
+  resetDeviceFilters();
+  renderDevices(state.devices);
+  $("deviceSearch").focus();
+};
 // Six visible consoles must fit within the shared 30 device-list requests/minute,
 // including initial HTTP lists, WebSocket watches and explicit refreshes.
 setInterval(() => { if (!document.hidden && state.token) refreshDevices().catch(error => log(error.message)); }, 30000);

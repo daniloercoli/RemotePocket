@@ -198,8 +198,11 @@
     }
     for (const device of active.slice(0, 5)) {
       const row = document.createElement("div"); row.className = "device-summary";
-      row.innerHTML = `<span class="feature-icon">${icon("phone")}</span><div><strong></strong><small></small></div><span class="status ${safeStatus(device.status)}"></span><a href="/app/devices" data-route aria-label="Gestisci dispositivo">${icon("arrow")}</a>`;
+      row.innerHTML = `<span class="feature-icon">${icon("phone")}</span><div><strong></strong><small></small></div><span class="status ${safeStatus(device.status)}"></span><a href="/app/devices" data-route>${icon("arrow")}</a>`;
       row.querySelector("strong").textContent = device.name;
+      const link = row.querySelector("a");
+      link.dataset.deviceId = device.id;
+      link.setAttribute("aria-label", `Gestisci dispositivo ${device.name}`);
       row.querySelector("small").textContent = device.last_seen_at ? `Ultima presenza: ${date(device.last_seen_at)}` : "In attesa del primo collegamento";
       row.querySelector(".status").textContent = statusLabel(device.status);
       root.appendChild(row);
@@ -213,6 +216,7 @@
     $("devicesEmptyTitle").textContent = total ? "Nessun dispositivo trovato." : "Qui troverai i tuoi dispositivi.";
     $("devicesEmptyDescription").textContent = total ? "Prova un altro nome o modifica il filtro dello stato." : "Associa il primo dispositivo Android per iniziare.";
     $("emptyPairing").hidden = !!total;
+    $("clearDeviceFilters").hidden = !total;
   }
   function sessionsChanged() {
     $("statSessions").textContent = state.sessions.size;
@@ -394,13 +398,21 @@
     let path = link.getAttribute("href");
     if (path === "/") path = state.token ? "/app" : "/login";
     if (path === "/login" && state.challenge) { state.challenge = ""; $("loginCode").value = ""; }
-    if (path === "/app/devices" && link.closest("#pairingDialog")) {
-      $("deviceSearch").value = "";
-      $("deviceStatus").value = "";
-    }
+    if (path === "/app/devices") resetDeviceFilters();
     $("authStatus").textContent = ""; $("authStatus").className = "notice error";
     navigate(path);
-    if (path === "/app/devices" && state.token) refreshDevices().catch(error => log(error.message));
+    if (path === "/app/devices" && state.token) {
+      if (link.dataset.deviceId) {
+        const card = Array.from($("devices").children).find(item => item.dataset.id === link.dataset.deviceId);
+        if (card) {
+          card.querySelector("[data-device-settings]").open = true;
+          card.tabIndex = -1;
+          card.focus({preventScroll: true});
+          card.scrollIntoView({block: "start"});
+        }
+      }
+      refreshDevices().catch(error => log(error.message));
+    }
   });
   window.addEventListener("popstate", () => renderRoute(true));
   $("menuButton").onclick = () => { const opened = $("appShell").classList.toggle("menu-open"); $("menuButton").setAttribute("aria-expanded", String(opened)); };

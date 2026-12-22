@@ -6,6 +6,9 @@ import android.os.SystemClock
 import com.ercoliconsulting.mydesk.E2eeConsentController
 import com.ercoliconsulting.mydesk.accessibility.MyDeskAccessibilityService
 import com.ercoliconsulting.mydesk.storage.DeviceConfig
+import com.ercoliconsulting.mydesk.storage.DeviceConfigStore
+import com.ercoliconsulting.mydesk.projection.ProjectionConsent
+import com.ercoliconsulting.mydesk.projection.ScreenSize
 import com.ercoliconsulting.mydesk.storage.E2eeIdentityStore
 import com.ercoliconsulting.mydesk.storage.E2eeTrustStore
 import org.json.JSONObject
@@ -24,6 +27,10 @@ internal class E2eeRemoteSession(
     private val onClosed: (String) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
+    private val preferences = DeviceConfigStore(service)
+    val video = preferences.liveVideo
+    private val protocol = if (video) E2eeProtocol.VIDEO else E2eeProtocol.NAME
+    private val quality = preferences.videoQuality
     private val identity = E2eeIdentityStore(config.deviceId)
     private val trust = E2eeTrustStore(service, config.deviceId)
     private val iceServers = parseIceServers(start)
@@ -48,7 +55,7 @@ internal class E2eeRemoteSession(
         private set
 
     init {
-        require(start.optString("protocol") == E2eeProtocol.NAME)
+        require(start.optString("protocol") == protocol)
         require(start.optString("iceTransportPolicy", "all") in listOf("all", "relay"))
         require(start.optInt("leaseSeconds", 0) == 15)
         leaseDeadline = SystemClock.elapsedRealtime() + start.getInt("leaseSeconds") * 1000L
@@ -86,11 +93,11 @@ internal class E2eeRemoteSession(
             require(message.getString("browserKeyId") == keyId)
             val nonce = message.getString("nonce")
             val sdp = message.getString("sdp")
-            E2eeProtocol.validateSdp(sdp)
+            E2eeProtocol.validateSdp(sdp, video)
             val offerHash = E2eeProtocol.hash(sdp)
             require(message.getString("offerHash") == offerHash)
             require(E2eeIdentityCrypto.verify(key, E2eeProtocol.transcript("offer", config.deviceId, sessionId,
-                keyId, nonce, offerHash, sdp), message.getString("signature")))
+                keyId, nonce, offerHash, sdp, video), message.getString("signature")))
             fun accepted() {
                 if (!valid()) return
                 approvedBrowser = keyId
@@ -117,30 +124,42 @@ internal class E2eeRemoteSession(
     private fun startPeer(offer: String, browserKeyId: String, nonce: String, offerHash: String) {
         if (!valid() || transport != null) return
         try {
-            transport = WebRtcDataTransport(service, iceServers, E2eeProtocol.NAME,
+            transport = WebRtcDataTransport(service, iceServers, protocol,
                 onAnswer = { sdp ->
                     if (valid()) try {
-                        E2eeProtocol.validateSdp(sdp)
+                        E2eeProtocol.validateSdp(sdp, video, offer = false)
                         val answer = JSONObject().put("type", "e2ee_signal").put("sessionId", sessionId)
                             .put("deviceId", config.deviceId).put("kind", "answer").put("publicKey", identity.publicKey)
                             .put("browserKeyId", browserKeyId).put("nonce", nonce).put("offerHash", offerHash).put("sdp", sdp)
                             .put("signature", identity.sign(E2eeProtocol.transcript("answer", config.deviceId, sessionId,
-                                browserKeyId, nonce, offerHash, sdp)))
+                                browserKeyId, nonce, offerHash, sdp, video)))
                         if (!send(answer)) fail("signaling_lost")
                     } catch (_: Exception) { fail("invalid_answer") }
                 },
-                onOpen = {
-                    if (valid()) {
-                        if (!send(JSONObject().put("type", "e2ee_ready").put("sessionId", sessionId))) fail("signaling_lost")
-                        else { ready = true; onReady() }
-                    }
-                },
+                onOpen = { if (video) requestProjection(browserKeyId) else activate() },
                 onInput = { raw -> if (valid() && ready) acceptInput(raw) },
                 onFailure = { fail(it) },
                 relayOnly = relayOnly,
             )
             transport?.acceptOffer(offer)
         } catch (_: Exception) { fail("peer_unavailable") }
+    }
+
+    private fun requestProjection(browserKeyId: String) {
+        if (!valid()) return
+        val delay = service.remoteConsentDelayMs()
+        if (delay > 0) { main.postDelayed({ requestProjection(browserKeyId) }, delay); return }
+        ProjectionConsent.request(ProjectionConsent.Request(sessionId, browserKeyId, start = { foreground, grant ->
+            check(valid() && preferences.liveVideo && approvedBrowser == browserKeyId)
+            checkNotNull(transport).startProjection(foreground, grant, quality)
+            activate()
+        }, stop = ::fail))
+    }
+
+    private fun activate() {
+        if (!valid()) return
+        if (!send(JSONObject().put("type", "e2ee_ready").put("sessionId", sessionId))) fail("signaling_lost")
+        else { ready = true; onReady() }
     }
 
     private fun acceptInput(raw: String) {
@@ -155,6 +174,7 @@ internal class E2eeRemoteSession(
             // Receipts share channel sequencing but never dispatch an accessibility action
             // or consume the user's input allowance.
             if (message.getString("type") == "frame_ack") {
+                require(!video)
                 require(message.keys().asSequence().toSet() == setOf("type", "sessionId", "seq", "frameId"))
                 val frameId = message.get("frameId")
                 require(frameId is Int || frameId is Long)
@@ -188,7 +208,8 @@ internal class E2eeRemoteSession(
                     }
                     val duration = message.get("durationMs")
                     require(duration is Number && duration.toDouble() == duration.toInt().toDouble() && duration.toInt() in 80..10_000)
-                    common + setOf("from", "to", "durationMs")
+                    common + setOf("from", "to", "durationMs") +
+                        (if (video) setOf("screenWidth", "screenHeight") else emptySet())
                 }
                 "input_global_action" -> {
                     require(message.get("action") is String && message.getString("action") in setOf("BACK", "HOME", "RECENTS", "NOTIFICATIONS", "QUICK_SETTINGS"))
@@ -202,12 +223,23 @@ internal class E2eeRemoteSession(
             }
             require(message.keys().asSequence().toSet() == fields)
             lastSequence = sequence
+            if (video && "screenWidth" in fields) {
+                val frame = ScreenSize(message.get("screenWidth") as Int, message.get("screenHeight") as Int)
+                val display = checkNotNull(transport).displaySize()
+                if (!frame.matches(display)) return // stale gesture during rotation
+                fun project(point: JSONObject) {
+                    point.put("x", frame.projectX(point.getInt("x"), display))
+                    point.put("y", frame.projectY(point.getInt("y"), display))
+                }
+                if (message.has("from")) { project(message.getJSONObject("from")); project(message.getJSONObject("to")) }
+                else project(message)
+            }
             onInput(message)
         } catch (_: Exception) { fail("invalid_input") }
     }
 
     fun sendFrame(frameId: Long, packet: ByteArray) {
-        if (isAuthenticated()) frames.offer(frameId, packet)
+        if (!video && isAuthenticated()) frames.offer(frameId, packet)
     }
 
     private fun writeFrame(frameId: Long, packet: ByteArray) {
@@ -254,13 +286,15 @@ internal class E2eeRemoteSession(
         main.removeCallbacksAndMessages(null)
         transport?.close()
         transport = null
+        if (video) ProjectionConsent.close(sessionId)
         if (E2eeConsentController.pending?.sessionId == sessionId) E2eeConsentController.cancel()
     }
 
     private fun fail(reason: String) {
         if (closed) return
-        close()
-        onClosed(reason)
+        ready = false
+        // Let the client signal the local reason before tearing down DTLS.
+        try { onClosed(reason) } finally { close() }
     }
 
     companion object {

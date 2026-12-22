@@ -5,11 +5,40 @@ Online indica che Android ha raggiunto il server. Per vedere lo schermo, il brow
 deve anche autenticarsi, verificare l’identità del telefono e aprire il canale
 dati WebRTC. Questa guida ti aiuta a trovare **l’ultimo passaggio riuscito**.
 
-**Chrome ed Edge su PC · Android 0.3.6 · Protocollo `rp-e2ee-v1`**
+**Chrome ed Edge su PC · Standard (0.3.6 e 0.4.0) · Live HD (0.4.0)**
 
 [Scarica il PDF con la scheda compilabile](debug-connessione.it.pdf?raw=true) ·
 [Vai alla scheda di diagnosi](#scheda-di-diagnosi) ·
 [Come funziona la connessione](architettura-connessioni.it.md)
+
+## Controllo rapido dalla console
+
+1. In **Dispositivi** scegli **Apri sessione**. Apri **Diagnostica** sulla
+   scheda del telefono o in **Sessioni remote**. Le fasi si aggiornano dal vivo.
+2. Controlla l’ultima fase con un tempo e quella evidenziata. Se la **Raccolta
+   dei percorsi ICE** scade dopo 30 secondi, l’offerta non è partita. Se invece
+   **Offerta inviata** ha un tempo e manca **Risposta di Android**, controlla
+   anche l’app e l’eventuale richiesta di approvazione. Un avviso 701 può
+   riguardare un solo servizio anche quando la sessione riesce.
+3. Anche dopo un errore puoi scegliere **Copia riepilogo**. Il testo contiene
+   fasi, tempi, stati e codici, senza indirizzi, identificativi o credenziali.
+   Copialo prima di riprovare sullo stesso telefono, ricaricare la pagina o
+   uscire dall’account. La cronologia resta solo nella scheda aperta.
+
+### Se usi Live HD
+
+L’autorizzazione del browser e il consenso alla cattura sono due passaggi
+distinti. Anche un browser già autorizzato deve attendere la conferma sul
+telefono a ogni nuova sessione Live HD.
+
+| Ultima fase completata | Cosa verificare |
+|---|---|
+| **Canale dati E2EE aperto** | Sblocca il telefono e apri RemotePocket. Verifica il browser, tocca **Continua con Android** e conferma la condivisione nel dialogo di sistema. |
+| **Condivisione Live HD avviata** | Apri la sessione nella console. Controlla se arrivano dati video e se il browser decodifica il [primo fotogramma](#3-leggi-gli-stati-webrtc). Fino ad allora i comandi restano disabilitati. |
+| **Primo fotogramma ricevuto** | Se il video si ferma, controlla blocco del telefono, interruzione locale e stato della connessione. Annota il profilo video scelto e gli FPS indicati dalla console, se disponibili. |
+
+Per passare a Standard chiudi la sessione, seleziona **Standard** in
+**Modalità di trasmissione** sul telefono e riaprila. L’associazione resta valida.
 
 ## Da dove partire
 
@@ -17,6 +46,7 @@ dati WebRTC. Questa guida ti aiuta a trovare **l’ultimo passaggio riuscito**.
 |---|---|
 | Telefono in Panoramica ma assente in Dispositivi | Svuota la ricerca, anche se contiene l’email inserita dal browser. Seleziona **Tutti gli stati**. |
 | **Apri sessione** disattivato | Controlla se il telefono è **Offline** o **In sessione**. In modalità su richiesta, se disponibile, tocca **Connetti** nell’app. È consentita una sessione alla volta per telefono. |
+| **Conferma Live HD da Android** | Controlla [le fasi di Live HD](#se-usi-live-hd) anche se il browser è già autorizzato. |
 | Funziona da un altro PC | Ogni profilo del browser ha una propria identità. Verifica l’autorizzazione del profilo attuale al [passo 1](#1-prepara-un-tentativo). |
 | Compare **Verifica del collegamento** | Segui i [messaggi WebSocket](#2-segui-i-messaggi-websocket) e cerca l’offerta e la risposta. |
 | Il canale risulta verificato ma manca l’immagine | Controlla [il canale dati e la cattura dello schermo](#3-leggi-gli-stati-webrtc). |
@@ -67,7 +97,7 @@ dell’elenco e i rinnovi periodici quando cerchi l’ultimo passaggio riuscito.
 | Inviato | `e2ee_signal` con `kind` uguale a `offer` | Il browser ha raccolto i percorsi candidati e inviato l’offerta. |
 | Ricevuto | `e2ee_signal` con `kind` uguale a `answer` | È arrivata la risposta Android. Il browser ne verifica identità e firma. |
 | Inviato | `e2ee_ready` | Il browser ha verificato la risposta e aperto il canale dati. |
-| Ricevuto | `e2ee_ready` | Il server ha ricevuto la conferma da entrambi i lati. |
+| Ricevuto | `e2ee_ready` | Il server ha ricevuto entrambe le conferme. In Live HD Android ha avviato la cattura. Il primo fotogramma può ancora essere in arrivo. |
 
 **Se la sequenza si interrompe**
 
@@ -95,6 +125,9 @@ annota `reason`. Conserva anche l’avviso della console, spesso più preciso di
 | `DEVICE_OFFLINE` / `SESSION_ALREADY_ACTIVE` | Connessione del telefono o sessione già aperta. |
 | `AUTH_FAILED` | Password del dispositivo ed eventuale scadenza della sfida. Evita tentativi ripetuti. |
 | `E2EE_REQUIRED` | Compatibilità dell’app Android con il protocollo del server. |
+| `SCREEN_MODE_MISMATCH` | Verifica la modalità sul telefono, aggiorna la console e riprova. Per Live HD servono app, server e console compatibili con v2. |
+| `projection_denied` / `projection_stopped` | Consenso rifiutato o condivisione terminata sul telefono. Una nuova sessione richiede una nuova conferma. |
+| `projection_failed` | La cattura non è partita. Controlla gli avvisi di Android, lascia il telefono sbloccato e riprova dall’app. |
 | `console_not_approved` | App in primo piano e approvazione locale del browser. |
 | `e2ee_peer_unavailable` | Il server non è riuscito a inoltrare un messaggio all’altro lato. |
 | `e2ee_authorization_expired` / `e2ee_handshake_timeout` | Verifica i [tempi di attesa](#tempi-di-attesa) e l’ultimo messaggio riuscito. |
@@ -112,15 +145,19 @@ la conseguenza della chiusura. I nomi delle voci cambiano tra versioni.
 | `iceGatheringState` | Da `gathering` a `complete` il browser finisce di raccogliere i percorsi candidati. Deve ancora trovarne uno utilizzabile. |
 | `signalingState` | Dopo `have-local-offer`, il ritorno a `stable` indica che la risposta è stata applicata. Anche lo stato iniziale è `stable`. |
 | `iceConnectionState` | Da `checking` a `connected` o `completed` esiste un percorso. Se passa a `failed` durante l’avvio, controlla i candidati e la rete dei due dispositivi. |
-| `dtlsState` sotto `transport` | Con ICE connesso, `connected` indica che il trasporto cifrato è stabilito. Se appare `failed`, annota lo stato precedente e l’errore della console. |
-| `connectionState` e `data-channel` | Cerca `connected` per la connessione e `open` per il canale `rp-e2ee-v1`. Conferma poi i messaggi `e2ee_ready`. |
+| `dtlsState` sotto `transport` | Cerca `connected` sul trasporto attivo. In Live HD la risposta di Android può riunire video e dati sullo stesso trasporto. Quello iniziale può risultare chiuso anche quando la sessione funziona. |
+| `connectionState` e `data-channel` | Cerca `connected` per la connessione e `open` per il canale `rp-e2ee-v1` (Standard) o `rp-e2ee-v2` (Live HD). Conferma poi i messaggi `e2ee_ready`. |
 
-**Se la verifica riesce ma manca lo schermo**, controlla se `bytesReceived`
-del DataChannel cresce. Se resta a zero, verifica sull’Android che il telefono
-sia sbloccato, che il controllo non sia in pausa e che il servizio di
-accessibilità sia attivo. La cattura richiede Android 11 o successivo. Se i
-byte aumentano, annota eventuali errori di ricezione o visualizzazione dei
-fotogrammi. La negoziazione iniziale è già riuscita.
+**Se la verifica riesce ma manca lo schermo**, confronta due letture a pochi
+secondi di distanza mentre sul telefono cambia qualcosa di visibile.
+
+- **Standard.** Controlla `bytesReceived` del DataChannel. Se resta a zero,
+  verifica che il telefono sia sbloccato, il controllo sia attivo e il servizio
+  di accessibilità sia abilitato. La cattura JPEG richiede Android 11 o successivo.
+- **Live HD.** Dopo la conferma di Android cerca `inbound-rtp` con `kind`
+  uguale a `video`. Se `bytesReceived` cresce e `framesDecoded` resta a zero,
+  il browser riceve dati ma non ha ancora decodificato un fotogramma.
+  Annota il codec se disponibile. Il DataChannel trasporta i comandi.
 
 ### Percorso diretto o tramite TURN
 
@@ -192,16 +229,19 @@ segui la [procedura di segnalazione privata](../SECURITY.md).
 ```text
 Data, ora e fuso orario
 Browser e versione / Android e versione app
+Modalità (Standard o Live HD) / profilo video
 Rete generica (casa, ufficio, mobile) / browser gestito
 Telefono online / console connessa
 Richiesta Android (già autorizzato, comparsa, assente, rifiutata)
+Live HD (consenso alla cattura / condivisione avviata / primo fotogramma)
 Ultimo messaggio utile e direzione
 session_started / offer / answer / e2ee_ready inviato e ricevuto
 Codice o motivo di chiusura / avviso anonimizzato
 Tempo trascorso e passaggio da cui lo hai misurato
 iceGatheringState / signalingState
 iceConnectionState / connectionState / dtlsState
-DataChannel (stato, byte ricevuti in aumento o fermi)
+DataChannel (stato) / byte ricevuti in aumento o fermi (JPEG o video)
+Live HD (framesDecoded in aumento o fermi / codec / FPS)
 Candidati locali e remoti (solo tipi) / coppia selezionata (solo tipi)
 Eventuale errore ICE / restrizione WebRTC rilevata
 ```
@@ -211,4 +251,4 @@ Eventuale errore ICE / restrizione WebRTC rilevata
 - [Chrome DevTools, messaggi WebSocket](https://developer.chrome.com/docs/devtools/network/reference/#websocket) e [Microsoft, diagnostica WebRTC in Edge e Chrome](https://learn.microsoft.com/it-it/microsoftteams/browser-logs-and-tracing-for-teams).
 - MDN spiega gli [stati ICE](https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/iceConnectionState), i [tipi di candidato](https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidate/type) e l’[errore 701](https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/icecandidateerror_event). Il W3C definisce le [statistiche WebRTC](https://www.w3.org/TR/webrtc-stats/).
 - [Policy di Chrome Enterprise](https://chromeenterprise.google/policies/#WebRtcIPHandling) e [policy WebRTC di Edge](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/WebRtcLocalhostIpHandling).
-- RemotePocket documenta il [protocollo](../protocol/e2ee-v1.md) e la [configurazione di rete](../Server/docs/e2ee.md#network-configuration). I tempi sono implementati nella [console](../Server/app/static/console.js), nel [client WebRTC](../Server/app/static/e2ee.js), nel [server](../Server/app/e2ee.py) e nel [trasporto Android](../Android/app/src/main/java/com/ercoliconsulting/mydesk/network/WebRtcDataTransport.kt).
+- RemotePocket documenta i profili [Standard](../protocol/e2ee-v1.md) e [Live HD](../protocol/e2ee-v2.md) e la [configurazione di rete](../Server/docs/e2ee.md#network-configuration). I tempi sono implementati nella [console](../Server/app/static/console.js), nel [client WebRTC](../Server/app/static/e2ee.js), nel [server](../Server/app/e2ee.py) e nel [trasporto Android](../Android/app/src/main/java/com/ercoliconsulting/mydesk/network/WebRtcDataTransport.kt).

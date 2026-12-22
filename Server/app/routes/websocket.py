@@ -13,13 +13,13 @@ from app.audit import write_audit
 from app.auth_service import AuthService
 from app.authentication import authenticate_user
 from app.device_auth import DeviceChallenges, verify_proof
-from app.e2ee import LEASE_SECONDS, PROTOCOL
-from app.webrtc_config import ice_configuration
+from app.e2ee import LEASE_SECONDS, PROTOCOL, VIDEO_PROTOCOL
 from app.models import Device, RemoteSession, User
 from app.rate_limiting import enforce_limit
 from app.routes.devices import publish_device, visible_devices
 from app.security import generate_id, hash_secret
 from app.timeutils import utc_now
+from app.webrtc_config import ice_configuration
 from app.websocket_limits import (
     WebSocketRateLimiter,
     allow_control,
@@ -65,7 +65,7 @@ def _authorized_route(db, websocket, session_id, *, device_id=None, connection_i
         or device is None
         or device.revoked_at is not None
         or agent_socket is None
-        or getattr(agent_socket.state, "e2ee_protocol", None) != PROTOCOL
+        or getattr(agent_socket.state, "e2ee_protocol", None) != route.protocol
         or console is None
         or session.owner_id != console.owner_id
         or device.owner_id != console.owner_id
@@ -377,6 +377,9 @@ async def _serve_device(websocket: WebSocket, db: Session):
                     message["reason"],
                 )
             elif message_type == "device_hello":
+                # Never change the negotiated profile of a live connection.
+                if device.status == "in_session":
+                    continue
                 device.capabilities_json = message.get("capabilities") or {}
                 websocket.state.e2ee_protocol = device.capabilities_json.get(
                     "e2eeProtocol"
@@ -756,13 +759,27 @@ async def _handle_session_start(
         )
         return
     agent_socket = manager.device_connections.get(device.id)
-    if (
-        agent_socket is None
-        or getattr(agent_socket.state, "e2ee_protocol", None) != PROTOCOL
-    ):
+    protocol = (
+        getattr(agent_socket.state, "e2ee_protocol", None) if agent_socket else None
+    )
+    if protocol not in (PROTOCOL, VIDEO_PROTOCOL):
         db.rollback()
         await websocket.send_json(
             {"type": "session_error", "deviceId": device.id, "code": "E2EE_REQUIRED"}
+        )
+        return
+    if protocol != (message.get("videoProtocol") or PROTOCOL) or (
+        protocol == VIDEO_PROTOCOL
+        and (device.capabilities_json or {}).get("mediaProjection") is not True
+    ):
+        db.rollback()
+        await websocket.send_json(
+            {
+                "type": "session_error",
+                "deviceId": device.id,
+                "code": "SCREEN_MODE_MISMATCH",
+                "message": "Modalità schermo cambiata o non supportata. Aggiorna la console e riprova.",
+            }
         )
         return
     server_proof = (
@@ -838,8 +855,9 @@ async def _handle_session_start(
     )
     db.commit()
 
-    manager.bind_session(session.id, device.id, connection_id)
+    manager.bind_session(session.id, device.id, connection_id, protocol=protocol)
     configuration = ice_configuration(websocket.app.state.settings, session.id)
+    configuration["protocol"] = protocol
     delivered = await manager.send_to_device(
         device.id,
         {

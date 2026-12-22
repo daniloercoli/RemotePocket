@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [switch]$InitializeKey,
+    [switch]$Beta,
     [string]$ServerUrl,
     [string]$Sdk = $env:ANDROID_HOME,
     [string]$BuildTools = "35.0.0",
@@ -11,13 +12,19 @@ $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'This script uses Windows DPAPI.' }
 $android = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $Sdk "build-tools/$BuildTools"
-$keys = Join-Path $HOME '.android/RemotePocket'
+$variant = if ($Beta) { 'beta' } else { 'release' }
+$taskName = if ($Beta) { 'Beta' } else { 'Release' }
+$keyAlias = if ($Beta) { 'remotepocket-beta' } else { 'remotepocket' }
+$commonName = if ($Beta) { 'RemotePocket Beta' } else { 'RemotePocket' }
+$applicationId = if ($Beta) { 'com.ercoliconsulting.mydesk.beta' } else { 'com.ercoliconsulting.mydesk' }
+if ($Beta -and $ServerUrl) { throw 'The Beta origin is defined in the beta build type.' }
+$keys = Join-Path $HOME $(if ($Beta) { '.android/RemotePocketBeta' } else { '.android/RemotePocket' })
 $store = Join-Path $keys 'release.p12'
 $secret = Join-Path $keys 'release.password.dpapi'
-$apkDir = Join-Path $android 'app/build/outputs/apk/release'
-$unsigned = Join-Path $apkDir 'app-release-unsigned.apk'
-$signed = Join-Path $apkDir 'RemotePocket.apk'
-$publish = Join-Path $android '../Server/downloads/android'
+$apkDir = Join-Path $android "app/build/outputs/apk/$variant"
+$unsigned = Join-Path $apkDir "app-$variant-unsigned.apk"
+$signed = Join-Path $apkDir $(if ($Beta) { 'RemotePocket-Beta.apk' } else { 'RemotePocket.apk' })
+$publish = if ($Beta) { Join-Path $apkDir 'publish' } else { Join-Path $android '../Server/downloads/android' }
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
@@ -33,16 +40,17 @@ if (!$InitializeKey -and (!(Test-Path -LiteralPath $store) -or !(Test-Path -Lite
 
 Push-Location $android
 try {
-    $tasks = @(':app:assembleRelease', ':app:testReleaseUnitTest')
+    $tasks = @(":app:assemble$taskName", ":app:test${taskName}UnitTest")
     if ($Offline) { $tasks += '--offline' }
     if ($ServerUrl) { $tasks += "-PremotePocketServerUrl=$ServerUrl" }
     Invoke-Checked '.\gradlew.bat' $tasks
-    $config = Get-Content -Raw 'app/build/generated/source/buildConfig/release/com/ercoliconsulting/mydesk/BuildConfig.java'
+    $config = Get-Content -Raw "app/build/generated/source/buildConfig/$variant/com/ercoliconsulting/mydesk/BuildConfig.java"
     if ($config -cnotmatch 'DEFAULT_SERVER_URL = "(https://[^"]+)";') { throw 'Missing server URL' }
     $origin = $Matches[1]
+    if ($Beta -and $origin -cne 'https://test.remotepocket.ercoliconsulting.eu') { throw 'Unexpected Beta server URL' }
     $badging = Invoke-Checked "$tools/aapt.exe" @('dump', 'badging', $unsigned)
     if ($badging -match '^application-debuggable' -or
-        $badging[0] -cnotmatch "^package: name='com\.ercoliconsulting\.mydesk' versionCode='(\d+)' versionName='(\d+\.\d+\.\d+)'") {
+        $badging[0] -cnotmatch "^package: name='$([regex]::Escape($applicationId))' versionCode='(\d+)' versionName='(\d+\.\d+\.\d+)'") {
         throw 'Unexpected application ID, version or debuggable APK'
     }
     $code = [int]$Matches[1]
@@ -56,12 +64,12 @@ try {
         ConvertTo-SecureString $env:RP_SIGN_PASS -AsPlainText -Force | ConvertFrom-SecureString |
             Set-Content -LiteralPath $secret -NoNewline
         Invoke-Checked keytool.exe @('-genkeypair', '-storetype', 'PKCS12', '-keyalg', 'RSA', '-keysize', '4096',
-            '-sigalg', 'SHA256withRSA', '-validity', '12000', '-dname', 'CN=RemotePocket, O=Ercoli Consulting',
-            '-alias', 'remotepocket', '-keystore', $store, '-storepass:env', 'RP_SIGN_PASS')
+            '-sigalg', 'SHA256withRSA', '-validity', '12000', '-dname', "CN=$commonName, O=Ercoli Consulting",
+            '-alias', $keyAlias, '-keystore', $store, '-storepass:env', 'RP_SIGN_PASS')
     }
     $password = Get-Content -Raw -LiteralPath $secret | ConvertTo-SecureString
     $env:RP_SIGN_PASS = ConvertFrom-SecureString $password -AsPlainText
-    Invoke-Checked "$tools/apksigner.bat" @('sign', '--ks', $store, '--ks-key-alias', 'remotepocket',
+    Invoke-Checked "$tools/apksigner.bat" @('sign', '--ks', $store, '--ks-key-alias', $keyAlias,
         '--ks-pass', 'env:RP_SIGN_PASS', '--out', $signed, $unsigned)
     $certs = Invoke-Checked "$tools/apksigner.bat" @('verify', '--verbose', '--print-certs', $signed)
     $digest = $certs | Where-Object { $_ -match '^Signer #1 certificate SHA-256 digest:' }

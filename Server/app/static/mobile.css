@@ -165,7 +165,7 @@ body.phone-playing { overflow: hidden; overscroll-behavior: none; background: #0
   overflow: hidden; background: #070f1c; touch-action: none;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.phone-player #screenImage { cursor: auto; flex: none; }
+.phone-player :is(#screenImage, #screenVideo) { cursor: auto; flex: none; }
 .phone-head, .phone-dock { background: #112239; align-items: center; padding: 4px 8px; gap: 4px; }
 .phone-player .phone-head { grid-area: head; display: flex; border-bottom: 1px solid #ffffff0f; }
 .phone-head > div { flex: 1; min-width: 0; line-height: 1.4; }
