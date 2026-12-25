@@ -110,8 +110,14 @@ class MainActivity : Activity() {
         }
         click(R.id.pair_removed) { editPairing(true) }
         click(R.id.cancel_pair) { editPairing(false) }
-        click(R.id.pause) { AgentController.pause(this) }
-        click(R.id.connect) { AgentController.connectManually() }
+        click(R.id.pause) {
+            if (store.paused && !store.keepConnected) connectionPrompt.reset()
+            AgentController.pause(this)
+        }
+        click(R.id.connect) {
+            connectionPrompt.reset()
+            updateConnectionDialog(store)
+        }
         click(R.id.ice_debug) {
             if (AgentController.canEditDiagnostics()) {
                 if (findViewById<Switch>(R.id.ice_debug).isChecked) iceDebugLog.start(getExternalFilesDir(null))
@@ -234,7 +240,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         AgentController.remove(listener)
         E2eeConsentController.remove(consentListener)
-        if (!isChangingConfigurations) connectionPrompt.leaveApp()
+        if (!isChangingConfigurations) connectionPrompt.reset()
         super.onStop()
     }
     override fun onRetainNonConfigurationInstance(): Any = connectionPrompt
@@ -314,14 +320,19 @@ class MainActivity : Activity() {
         }, config)
         form.display(paired, editing)
         if (notice) findViewById<View>(R.id.pairing).visible(false)
-        findViewById<View>(R.id.dashboard).visible(paired && !editing)
+        val showDashboard = paired && !editing
+        findViewById<View>(R.id.connection_controls).visible(showDashboard)
+        findViewById<View>(R.id.dashboard).visible(showDashboard)
         findViewById<View>(R.id.remove).visible((paired || store.corrupt) && !editing)
+        val canConnect = showDashboard && AgentController.canConnectManually()
+        findViewById<View>(R.id.connect).visible(canConnect)
         findViewById<Button>(R.id.pause).apply {
             visible(paired)
             setText(if (store.paused) R.string.resume_control else R.string.pause_control)
+            backgroundTintList = if (canConnect) getColorStateList(android.R.color.transparent) else null
+            setTextColor(getColor(if (canConnect) R.color.white else R.color.primary))
         }
         if (paired) {
-            findViewById<View>(R.id.connect).visible(AgentController.canConnectManually())
             findViewById<Switch>(R.id.keep_connected).isChecked = store.keepConnected
             val pending = store.configurationPending
             findViewById<View>(R.id.retry).visible(pending && !store.paused)

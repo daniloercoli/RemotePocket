@@ -1,6 +1,6 @@
 package com.ercoliconsulting.mydesk
 
-/** One offer per app opening; retained during configuration changes. */
+/** Offer once per app opening, unless the user explicitly asks again. */
 internal class ManualConnectionPrompt {
     private var handled = false
 
@@ -10,5 +10,5 @@ internal class ManualConnectionPrompt {
     }
 
     fun respond() { handled = true }
-    fun leaveApp() { handled = false }
+    fun reset() { handled = false }
 }

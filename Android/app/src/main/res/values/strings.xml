@@ -16,6 +16,7 @@
     <string name="wake_guide">Con la connessione continua disattivata puoi collegarti dall’app o con un comando firmato via SMS o Telegram. La connessione si chiude 5 minuti dopo l’assistenza.</string>
     <string name="connect_on_open_title">Connettersi al server?</string>
     <string name="connect_on_open_message">Avrai 10 minuti per avviare l’assistenza. Al termine della sessione, il telefono resterà disponibile per altri 5 minuti.</string>
+    <string name="connect_to_server">Connetti al server</string>
     <string name="connect_now">Connetti</string>
     <string name="connect_later">Non ora</string>
     <string name="activation_from_app">Conferma nell’app</string>

@@ -99,6 +99,11 @@
                 android:textColor="@color/white"
                 android:visibility="gone" />
             <Button style="@style/Action"
+                android:id="@+id/connect"
+                android:background="@drawable/bg_on_blue"
+                android:text="@string/connect_to_server"
+                android:visibility="gone" />
+            <Button style="@style/Action"
                 android:id="@+id/pause"
                 android:background="@drawable/bg_on_blue"
                 android:visibility="gone" />
@@ -118,6 +123,8 @@
             <TextView style="@style/Body"
                 android:text="@string/removal_next_steps" />
         </LinearLayout>
+
+        <include layout="@layout/connection_controls" />
 
         <LinearLayout style="@style/Block.Card"
             android:id="@+id/accessibility"

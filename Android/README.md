@@ -184,10 +184,14 @@ the default empty ICE list supports reachable host candidates only.
 
 With **Mantieni connessione al server** OFF, opening or returning to the app offers
 **Connettersi al server?** when the paired device is idle and accessibility is ready.
-Choose **Connetti** to make it available for interactive support, or **Non ora** to
-keep waiting locally. Check the URL under **Indirizzo del server** before
-connecting. If that address requires a VPN, connect the VPN separately before
-starting support.
+Check the URL under **Indirizzo del server** and choose **Connetti** to make the
+phone available for interactive support. If the address requires a VPN, connect
+the VPN separately first.
+
+Choose **Non ora** to keep waiting locally. While waiting, tap **Connetti al server**
+at the top of the screen to reopen the dialog. After **Sospendi controllo**,
+tapping **Riprendi controllo** also brings back the dialog. Only **Connetti**
+in the dialog starts a manual connection.
 
 This option needs no SMS/Telegram permissions or wake key. It opens the existing
 authenticated WebSocket for up to 10 minutes, keeps it open during a session, then
@@ -197,10 +201,11 @@ last activation channel; it sends no SMS/Telegram wake receipt to the server.
 
 There is no prompt while continuous mode is ON, the agent is connecting, online,
 in a session or reconnecting, or control is paused. The offer waits for pairing
-and accessibility to be ready. Declining or dismissing it suppresses it for that
-opening, including screen rotation; leave and reopen the app to ask again. If an
-SMS or Telegram activation arrives while the dialog is visible, the dialog closes
-without opening a second connection or extending the existing window.
+and accessibility to be ready. After you decline or dismiss the dialog, it
+won't appear automatically again until you reopen the app, even if you rotate
+the screen. If an SMS or Telegram activation arrives while the dialog is visible,
+the dialog closes without opening a second connection or extending the existing
+window.
 
 ## SMS and Telegram activation
 
