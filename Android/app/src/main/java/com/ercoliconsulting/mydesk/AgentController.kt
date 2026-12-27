@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
 
 /** Main-thread coordinator. Configuration requests happen only on setup or explicit changes. */
 object AgentController {
-    enum class State { UNPAIRED, ACCESSIBILITY_DISABLED, SETUP_REQUIRED, WAITING, CONNECTING, ONLINE, ACTIVE, RECONNECTING, PAUSED, INVALID, REMOVED }
+    enum class State { UNPAIRED, ACCESSIBILITY_DISABLED, WAITING, CONNECTING, ONLINE, ACTIVE, RECONNECTING, INVALID, REMOVED }
     var state = State.UNPAIRED
         private set
     private val listeners = mutableSetOf<(State) -> Unit>()
@@ -62,7 +62,6 @@ object AgentController {
                 service?.stopControl("unpaired")
                 publish(if (store.removedServer != null) State.REMOVED else State.UNPAIRED)
             }
-            store.paused -> { service?.stopControl("local_paused"); publish(State.PAUSED) }
             else -> {
                 if (store.configurationPending) configure(context.applicationContext, config, store.keepConnected)
                 if (service == null) publish(State.ACCESSIBILITY_DISABLED) else {
@@ -138,12 +137,19 @@ object AgentController {
     fun retryConfiguration(context: Context) { cancelConfiguration(); refresh(context) }
 
     fun setKeepConnected(context: Context, value: Boolean) {
-        DeviceConfigStore(context).keepConnected = value
+        DeviceConfigStore(context).setKeepConnected(value, online = state == State.ONLINE || state == State.ACTIVE)
         cancelConfiguration()
         refresh(context)
     }
 
-    fun hasConnectionRequest(): Boolean = service?.connection?.hasConnectionRequest == true
+    fun setWakeEnabled(context: Context, enabled: Boolean) {
+        DeviceConfigStore(context).wakeEnabled = enabled
+        if (!enabled) pendingWake = null
+        publish(state)
+    }
+
+    fun hasConnectionRequest(store: DeviceConfigStore): Boolean =
+        service?.connection?.hasConnectionRequest == true || store.resumeConnection
 
     fun canEditDiagnostics() = state != State.ACTIVE && (service?.remoteConsentDelayMs() ?: 0L) == 0L
 
@@ -154,7 +160,7 @@ object AgentController {
         publish(state)
     }
 
-    fun canConnectManually(): Boolean = (state == State.WAITING || state == State.SETUP_REQUIRED) &&
+    fun canConnectManually(): Boolean = state == State.WAITING &&
         service?.connection?.canConnectManually() == true
 
     fun connectManually() {
@@ -181,7 +187,7 @@ object AgentController {
                 if (configurationCall !== call) return@post
                 configurationCall = null
                 val store = DeviceConfigStore(context)
-                if (store.load() != config || store.keepConnected != persistent || store.paused) return@post
+                if (store.load() != config || store.keepConnected != persistent) return@post
                 if (rejected) {
                     credentialsRejected(context)
                     return@post
@@ -225,8 +231,8 @@ object AgentController {
     fun receiveWake(context: Context, text: String, channel: String) {
         if (channel != "sms" && channel != "telegram") return
         val store = DeviceConfigStore(context)
+        if (!store.wakeEnabled || store.invalid) return
         val config = store.load() ?: return
-        if (store.paused || store.invalid || store.corrupt) return
         if (!accessibilityEnabled(context)) return
         val now = System.currentTimeMillis() / 1000
         val command = WakeProtocol.verify(text, config.deviceId, store.wakeKey ?: return, now) ?: return
@@ -242,7 +248,7 @@ object AgentController {
 
     private fun activate(current: MyDeskAccessibilityService, pending: PendingWake) {
         val store = DeviceConfigStore(current)
-        if (store.paused || store.invalid || store.load() == null) return
+        if (!store.wakeEnabled || store.invalid || store.load() == null) return
         if (current.connection.wake(pending.command, pending.channel, pending.receivedAt)) {
             store.lastWakeChannel = pending.channel
             publish(state)
@@ -257,11 +263,11 @@ object AgentController {
         DeviceConfigStore(context).save(config)
         refresh(context)
     }
-    fun pause(context: Context) {
-        cancelConfiguration(); pendingWake = null
-        val store = DeviceConfigStore(context)
-        store.paused = !store.paused
-        if (store.paused) service?.stopControl("local_paused")
+    fun disconnect(context: Context) {
+        pendingWake = null
+        DeviceConfigStore(context).resumeConnection = false
+        // Keep the existing server protocol's reason for an explicit local stop.
+        service?.stopControl("local_paused")
         refresh(context)
     }
     fun clear(context: Context) {

@@ -1,7 +1,8 @@
 package com.ercoliconsulting.mydesk.network
 
 /** Monotonic deadlines; temporary availability is deliberately never persisted. */
-internal class ConnectionPolicy(var persistent: Boolean = false) {
+internal class ConnectionPolicy {
+    private var persistent = false
     var active = false
         private set
     var deadline: Long? = null
@@ -15,10 +16,11 @@ internal class ConnectionPolicy(var persistent: Boolean = false) {
         return true
     }
 
-    fun changeMode(value: Boolean) {
+    // Only an established connection can become persistent, including after a restart.
+    fun setPersistent(value: Boolean, now: Long) {
         if (value == persistent) return
         persistent = value
-        deadline = null
+        deadline = if (value || active) null else now + INITIAL_WINDOW_MS
     }
 
     fun sessionStarted() { active = true; deadline = null }
@@ -29,7 +31,7 @@ internal class ConnectionPolicy(var persistent: Boolean = false) {
         deadline = if (persistent) null else now + GRACE_WINDOW_MS
     }
 
-    fun reset() { active = false; deadline = null }
+    fun reset() { persistent = false; active = false; deadline = null }
 
     companion object {
         const val INITIAL_WINDOW_MS = 600_000L

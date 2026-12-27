@@ -221,7 +221,7 @@ class E2eeInstrumentationTest : InstrumentationTestCase() {
             AgentController.clear(context)
             DeviceConfigStore(context).apply {
                 save(DeviceConfig(backend, deviceId, token, "E2EE emulator test"))
-                keepConnected = true
+                setKeepConnected(true, online = true)
             }
             // Explicit test fixture approval, outside shipped app source sets.
             E2eeTrustStore(context, deviceId).approve(browser)

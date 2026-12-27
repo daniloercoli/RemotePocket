@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Block"
+    android:overScrollMode="ifContentScrolls">
+    <LinearLayout style="@style/Block.Dialog">
+        <TextView style="@style/Body.Heading.Dialog"
+            android:drawableStart="@drawable/ic_accessibility"
+            android:text="@string/enable_accessibility" />
+        <TextView style="@style/Body"
+            android:layout_marginTop="14dp"
+            android:text="@string/accessibility_purpose" />
+        <TextView style="@style/Body.Label"
+            android:id="@+id/accessibility_guide" />
+        <Button style="@style/Action.Primary"
+            android:id="@+id/confirm"
+            android:drawableEnd="@drawable/ic_external"
+            android:drawableTint="@color/white"
+            android:paddingStart="34dp"
+            android:text="@string/open_accessibility" />
+
+        <LinearLayout style="@style/Block"
+            android:id="@+id/restricted_settings"
+            android:layout_marginTop="20dp">
+            <TextView style="@style/Body.Heading"
+                android:textSize="16sp"
+                android:text="@string/accessibility_restricted_title" />
+            <TextView style="@style/Body"
+                android:text="@string/accessibility_restricted_guide" />
+            <Button style="@style/Action"
+                android:id="@+id/app_info"
+                android:drawableEnd="@drawable/ic_external"
+                android:paddingStart="34dp"
+                android:text="@string/open_app_info" />
+        </LinearLayout>
+        <Button style="@style/Action"
+            android:id="@+id/decline"
+            android:background="?android:attr/selectableItemBackground"
+            android:layout_marginTop="6dp"
+            android:text="@string/cancel" />
+    </LinearLayout>
+</ScrollView>

@@ -4,7 +4,9 @@ package com.ercoliconsulting.mydesk
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.test.InstrumentationTestCase
 import android.view.View
 import android.widget.TextView
@@ -24,6 +26,31 @@ class SupportDialogTest : InstrumentationTestCase() {
     override fun tearDown() {
         instrumentation.runOnMainSync { activity.finish() }
         super.tearDown()
+    }
+
+    fun testAccessibilityDialogOnlyOpensTheChosenSettings() {
+        val intents = mutableListOf<Intent>()
+        instrumentation.runOnMainSync {
+            fun choose(id: Int) {
+                val dialog = SupportDialog.accessibility(activity) { intents.add(it) }
+                dialog.show()
+                assertTrue(dialog.findViewById<TextView>(R.id.accessibility_guide).text
+                    .contains(activity.getString(R.string.accessibility_service_name)))
+                assertEquals(Build.VERSION.SDK_INT >= 33, dialog.findViewById<View>(R.id.restricted_settings).isShown)
+                dialog.findViewById<View>(id).performClick()
+                assertFalse(dialog.isShowing)
+            }
+            choose(R.id.decline)
+            choose(R.id.confirm)
+            if (Build.VERSION.SDK_INT >= 33) choose(R.id.app_info)
+        }
+        instrumentation.waitForIdleSync()
+        assertEquals(if (Build.VERSION.SDK_INT >= 33) 2 else 1, intents.size)
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, intents.first().action)
+        if (Build.VERSION.SDK_INT >= 33) {
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intents.last().action)
+            assertEquals("package:${activity.packageName}", intents.last().dataString)
+        }
     }
 
     fun testConnectionRequiresExplicitChoice() {
@@ -47,6 +74,16 @@ class SupportDialogTest : InstrumentationTestCase() {
             assertFalse(dialog.isShowing)
         }
         assertEquals(listOf(false, true), decisions)
+    }
+
+    fun testPersistentConnectionExplainsRestartInsteadOfTemporaryDeadlines() {
+        instrumentation.runOnMainSync {
+            val dialog = SupportDialog.connection(activity, "https://example.org", persistent = true) {}
+            dialog.show()
+            assertEquals(activity.getString(R.string.connect_persistent_message),
+                dialog.findViewById<TextView>(R.id.connection_message).text.toString())
+            dialog.dismiss()
+        }
     }
 
     fun testFingerprintsAreCompleteAndDistinct() {

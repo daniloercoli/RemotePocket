@@ -1,26 +1,25 @@
 # On-demand activation
 
-The agent's **Mantieni connessione al server** option defaults to OFF on new and
-upgraded installations. SMS and Telegram use the same authenticated command and
-availability policy. No SMS provider, Telegram bot or FCM integration is required:
-the owner copies the command from the console and sends it manually.
+New Android pairings start with both switches OFF. **Attiva tramite SMS o Telegram**
+allows incoming signed commands. **Mantieni connessione al server** keeps an
+established connection online. Neither switch opens a connection on its own.
+The owner copies the command from the console and sends it manually.
 
 For interactive support, the user can instead open the paired Android app and
-choose **Connetti** in **Connettersi al server?**. This opens the same temporary
+choose **Connetti al server** and confirm **Connetti**. This opens the same
 WebSocket connection without SMS/Telegram permissions or wake-key provisioning.
-The prompt is offered only with continuous mode OFF, accessibility ready, control
-not paused and no connection already open or being attempted. It uses the saved
-server URL; any VPN needed to reach it must already be connected. Session password
+Manual connection requires accessibility and an idle phone. With persistence OFF
+the app also offers the dialog automatically on opening. Connect any VPN needed
+to reach the saved server URL first. Session password
 authentication is still required in the console. See the [app-opening workflow](../../Android/README.md#connect-by-opening-the-app).
 
 ## Everyday workflow: from an offline device to a session
 
 Complete pairing, wake-key provisioning and the Android permissions once, while
 the device has internet access. The [Android setup guide](../../Android/README.md#sms-and-telegram-activation)
-lists the local settings. At least one reception channel must be ready; both can
-be enabled together. With continuous connection OFF, the app then displays
-**In attesa di connessione dall’app, SMS o Telegram**. An offline device in the console is normal at
-this point: the agent is waiting locally and makes no periodic server requests.
+lists the local settings. Enable **Attiva tramite SMS o Telegram** on the phone
+and authorize at least one channel. The app displays **Disconnesso** until
+activated. The idle phone makes no periodic server requests.
 
 1. Sign in to the console as the device owner. On the device card, choose
    **Attiva tramite SMS o Telegram**, even if it is offline.
@@ -40,8 +39,8 @@ this point: the agent is waiting locally and makes no periodic server requests.
    message, SMS delivery report or Telegram read receipt is not confirmation that
    the agent has connected.
 6. Enter the device password and choose **Apri sessione**. Screen viewing and
-   control use the existing server connection. Closing the session starts the
-   five-minute grace period described below.
+   control use the existing server connection. With persistence OFF, closing
+   the session starts the five-minute grace period described below.
 
 ### Sending by SMS
 
@@ -83,7 +82,8 @@ connection or extend a timer. Send a newly generated command for a later activat
 
 ## Timing, presence and local control
 
-There are two separate ten-minute clocks:
+Command validity applies in both modes. The connection and grace periods
+below describe temporary connections.
 
 | Clock | Starts at | Meaning |
 | --- | --- | --- |
@@ -98,20 +98,20 @@ it can continue past both deadlines. If that session ends at **14:40**, the agen
 returns to waiting at **14:45**, unless another session starts first. Command expiry
 does not interrupt an already authorized session.
 
-**Attivazione su richiesta** describes the device's last registered configuration;
+**Attivazione su richiesta** describes the device's last registered configuration.
 **online/offline** describes its actual server connection. Offline can mean normal
-local waiting, missing connectivity, pause or a stopped service. With no agent
-connection, the server cannot distinguish those local conditions or guarantee
+local waiting, missing connectivity, manual disconnection or a stopped service.
+Without an agent connection, the server cannot distinguish those conditions or guarantee
 message delivery. A mode change that has not reached the server can also leave the
 console showing the previous configuration until setup is retried successfully.
 
-Turning **Mantieni connessione al server** ON makes the agent connect and reconnect
-continuously, so no wake message is needed. Turning it OFF disconnects immediately
-when no session is active, or preserves the active session and its five-minute
-grace period. Local pause closes everything and ignores incoming wake messages.
-Resuming restores waiting in OFF mode; confirm the app-opening prompt or send a
-fresh command to activate it.
-A reboot also returns OFF mode to waiting, without restoring a previous window.
+With **Mantieni connessione al server** enabled, an established connection
+survives the deadlines above and reconnects after network loss or reboot.
+**Disconnetti** ends the session and prevents automatic reconnection.
+A fresh signed message can reconnect the phone if message activation remains
+enabled. Turn off **Attiva tramite SMS o Telegram** to prevent this. The switch
+is local to the phone and does not change the console's ability to generate
+commands.
 
 Activation does not unlock the screen, enable a disabled service or bypass the
 session password. Screen viewing/control still require the device to be unlocked
@@ -126,7 +126,7 @@ command; screenshots and control commands travel through RemotePocket.
 | Android shows setup incomplete | Check server/network and `MYDESK_ENCRYPTION_KEY`, then use **Riprova configurazione attivazione**. Keep the existing pairing. |
 | SMS arrives but the device stays offline | Verify the target SIM, actual SMS transport, complete unmodified text, SMS permission and enterprise installer allowlisting. |
 | Telegram receives the chat message but the device stays offline | Check notification access and whether this Android device produced a notification containing the full command. A chat message alone is insufficient. |
-| Both channels fail | Check command expiry/device clock, local pause, accessibility, network and battery restrictions. Reusing a consumed command does not reactivate the agent. |
+| Both channels fail | Check **Attiva tramite SMS o Telegram** on the phone, command expiry/device clock, accessibility, network and battery restrictions. Reusing a consumed command does not reactivate the agent. |
 | Device is online but no control is available | Open a session with the device password; check the screen is unlocked and accessibility is active. |
 
 Receiving an SMS or notification does not by itself guarantee network access in
@@ -148,7 +148,7 @@ setup with the hardware checklist below. See [Android's Doze restrictions](https
 3. Install the updated APK and open it. The local preference defaults to OFF when
    absent. Configuration retrieves the wake key with the existing device token;
    a new pairing is unnecessary. Permission setup is local and explicit.
-4. Enable accessibility and SMS reception and/or Telegram notification access.
+4. Enable accessibility, **Attiva tramite SMS o Telegram** and SMS reception and/or Telegram notification access.
    Configure battery optimization according to the [Android guide](../../Android/README.md).
    When provisioning fails, the app keeps the pairing and exposes a retry button.
    Continuous mode can still connect even if wake-key provisioning is unavailable.
@@ -212,10 +212,11 @@ a 5-minute grace budget; subsequent transport failures do not reset it. A new
 session removes the grace deadline. Additional valid messages are consumed but do
 not extend an existing connection window.
 
-ON reconnects continuously. ON → OFF closes immediately when idle, otherwise waits
-for the session and its 5-minute grace. Pause, configuration removal and invalid
-credentials close immediately. Service/process restarts do not restore temporary
-availability. Accessibility must remain enabled; activation does not unlock a
+Turning persistence off while connected starts a temporary window or keeps the
+active session and its 5-minute grace. Disconnection, configuration removal and
+invalid credentials close the connection immediately. Service/process restarts
+do not restore temporary availability. Accessibility must remain enabled.
+Activation does not unlock a
 locked screen or recover a force-stopped app.
 
 Temporary availability/active connections hold a partial wake lock with a bounded,
@@ -235,8 +236,8 @@ APK installation method, SMS operator and Telegram version for each run.
   no WebSocket is opened. Rotate the screen: no repeated offer. Leave and reopen,
   then confirm: one connection opens without SMS/Telegram permissions. Check the
   10-minute idle deadline and 5-minute post-session grace. Rotate with the dialog
-  unanswered: it remains available. Existing connections, reconnects, continuous
-  mode and local pause must suppress the offer. Send a valid SMS with the dialog
+  unanswered: it remains available. Existing connections and reconnects must
+  suppress the offer. Enable message activation and send a valid SMS with the dialog
   open: it closes and only the SMS connection window is used.
 - Grant SMS with the intended enterprise installer, and notification/accessibility
   permissions on a sideloaded APK, including restricted-settings requirements.
@@ -253,8 +254,10 @@ APK installation method, SMS operator and Telegram version for each run.
   close a session: 5-minute grace; reopen during grace: no premature disconnect.
 - Disable networking before the message and during a session. Restore within the
   budget, then after it: no retries or reconnection once the budget has expired.
-- Toggle ON/OFF both idle and in a session; pause during reconnect and send a new
-  command while paused. Pause must never be overridden.
+- Toggle both switches while idle and in a session. Disconnect during reconnect,
+  reboot and verify the phone stays offline. A valid command should connect it only
+  when message activation is enabled. Reboot a connected persistent phone and
+  check it reconnects without opening the app.
 - Observe server connections/requests and device traffic for at least 15 minutes in
   dormant OFF mode after provisioning: **zero agent requests**. Telegram's own
   traffic is outside this criterion.

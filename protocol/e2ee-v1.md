@@ -92,6 +92,11 @@ UTF-8 JSON with the existing input_* shape plus `sessionId` and a strictly
 increasing positive integer `seq`, starting at 1 per session. Android validates
 session, sequence, type, coordinates, text and rate/size limits locally.
 
+In Standard mode, `input_global_action` with `action` set to `WAKE_SCREEN`
+requests display wake during a verified session. The agent ignores the request
+when the display is already interactive. Android retains control of the lock
+screen. The JPEG header reports `displayState` as `off`, `locked` or `on`.
+
 ScreenFramePacket remains uint32LE JSON-header-length, UTF-8 JSON header and
 JPEG bytes. Its maximum total packet is 8 MiB. It is sent as binary chunks:
 

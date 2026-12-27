@@ -16,17 +16,18 @@ class ManualConnectionPromptTest {
         assertTrue(prompt.shouldShow(available = true, alreadyConnecting = false))
     }
 
-    @Test fun resumingAndAskingAgainAfterDecliningBothReopenThePrompt() {
+    @Test fun explicitRequestAfterDisconnectOrDeclineReopensThePrompt() {
         val prompt = ManualConnectionPrompt()
         prompt.respond()
         assertFalse(prompt.shouldShow(available = false, alreadyConnecting = true))
 
-        prompt.reset() // Resume after pausing the first connection.
+        assertFalse(prompt.shouldShow(available = true, alreadyConnecting = false))
+        prompt.request()
         assertTrue(prompt.shouldShow(available = true, alreadyConnecting = false))
         prompt.respond() // Non ora
         assertFalse(prompt.shouldShow(available = true, alreadyConnecting = false))
 
-        prompt.reset() // Connetti al server
+        prompt.request()
         assertTrue(prompt.shouldShow(available = true, alreadyConnecting = false))
     }
 
@@ -52,12 +53,13 @@ class ManualConnectionPromptTest {
         assertTrue(prompt.shouldShow(available = true, alreadyConnecting = false))
     }
 
-    @Test fun openingWithContinuousConnectionOrReconnectDoesNotOfferAnotherConnection() {
+    @Test fun persistentModeRequiresAnExplicitRequestAndAnIdleDevice() {
         val prompt = ManualConnectionPrompt()
-        assertFalse(prompt.shouldShow(available = false, alreadyConnecting = true))
-        // Switching off or losing a session must not open a dialog in the middle of app use.
+        assertFalse(prompt.shouldShow(available = true, alreadyConnecting = false, persistent = true))
         assertFalse(prompt.shouldShow(available = true, alreadyConnecting = false))
-        prompt.reset()
-        assertFalse(prompt.shouldShow(available = false, alreadyConnecting = true))
+        prompt.request()
+        assertTrue(prompt.shouldShow(available = true, alreadyConnecting = false, persistent = true))
+        assertFalse(prompt.shouldShow(available = false, alreadyConnecting = true, persistent = true))
+        assertFalse(prompt.shouldShow(available = true, alreadyConnecting = false, persistent = true))
     }
 }

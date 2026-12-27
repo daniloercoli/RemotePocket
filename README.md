@@ -93,8 +93,8 @@ On Windows, use `.\gradlew.bat :app:installDebug`. Open **RemotePocket Agent** o
 
 1. In the web console, create a pairing code.
 2. In the Android app, check the server URL, then enter a device name, the pairing code and a device password of at least 8 characters.
-3. Pair the device, then tap **Accessibilità** in the app and enable **RemotePocket – Controllo remoto** in Android settings.
-4. Connection is **on demand by default**. Open the Android app and choose **Connetti** when prompted to make the device available for support. You can also configure SMS reception and/or Telegram notification access: in the console, use **Attiva tramite SMS o Telegram**, copy the signed command and send it to the device. Alternatively enable **Mantieni connessione al server** for continuous availability.
+3. Pair the device, then tap **Abilita accessibilità** → **Apri accessibilità** and enable **RemotePocket – Controllo remoto** in Android settings.
+4. Choose **Connetti al server** and confirm **Connetti** on the phone. For message activation, enable **Attiva tramite SMS o Telegram** on the phone and grant the chosen channel's permission. Use the same command in the console to generate a signed message. Independently, **Mantieni connessione al server** keeps an established connection online across restarts.
 5. In **Dispositivi**, choose **Autorizza questo browser** on the phone's card. Copy the full device fingerprint from **Identità e console autorizzate** in the Android app and save it in the browser.
 6. When the device is online, enter its device password and choose **Apri sessione**. Keep the app open. Compare both fingerprints on the phone and computer, then approve on Android if both match.
 7. For Live HD, tap **Continua con Android** and confirm screen sharing in the system dialog. The console enables input after receiving the first video frame. Refusing ends the session. To use JPEG, select Standard before opening a new session.
@@ -103,7 +103,7 @@ On Windows, use `.\gradlew.bat :app:installDebug`. Open **RemotePocket Agent** o
 
 For SMS, send the copied text unchanged as an actual SMS to the device's SIM number. For Telegram, send it to the account used on that Android device; Telegram must produce a notification containing the command. The console generates the message for manual delivery. It does not send it automatically. An offline device is normal while the agent waits locally.
 
-The message expires ten minutes after generation. Valid receipt or confirmation in the Android app opens a ten-minute connection window; an active session keeps the connection open, followed by five minutes of availability after it ends. The app only offers a manual connection when continuous mode is OFF, control is not paused and no connection is already open or being attempted. See the [complete activation workflow and timing example](Server/docs/wake-activation.md#everyday-workflow-from-an-offline-device-to-a-session).
+The message expires ten minutes after generation. By default, the device waits up to ten minutes for a session, stays connected during it and remains available for five minutes afterwards. **Disconnetti** stops the current connection and retries. Turn off message activation too if the phone must stay offline. See the [complete activation workflow and timing example](Server/docs/wake-activation.md#everyday-workflow-from-an-offline-device-to-a-session).
 
 Use the right server URL in the app:
 
@@ -117,7 +117,7 @@ Use the right server URL in the app:
 
 Pairing codes are single-use and expire after 10 minutes by default. Keep the device password: it is separate from your account password and is needed to open remote sessions.
 
-The console supports taps, swipes, text input and the Back, Home and Recent apps buttons. Keep the device unlocked. You can close a session from the console or pause control from the Android app.
+The console supports taps, swipes, text input and the Back, Home and Recent apps buttons. In Standard mode, press **Risveglia** to wake the display during a verified session. Unlock the phone locally if prompted. You can close a session from the console or disconnect from the Android app.
 
 Open the console over HTTPS or on `localhost`: device session authentication uses browser Web Crypto to answer a one-time challenge without sending the device password over WebSocket. Plain HTTP at a LAN IP cannot open device sessions.
 

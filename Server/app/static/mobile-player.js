@@ -25,6 +25,7 @@
       <button data-phone-action="BACK" aria-label="Indietro">${icon("M16 5 6 12l10 7z")}</button>
       <button data-phone-action="HOME" aria-label="Home">${icon("M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0")}</button>
       <button data-phone-action="RECENTS" aria-label="App recenti">${icon("M5 5h14v14H5z")}</button>
+      <button id="phoneWake" data-phone-action="WAKE_SCREEN" aria-label="Risveglia" hidden><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#wakeIcon"/></svg></button>
       <button id="phoneType" aria-label="Tastiera" aria-pressed="false">${keyboard}</button>
       <button id="phonePad" aria-label="Touchpad" aria-pressed="false">${touchpad}</button>
       <button id="phoneOptions" aria-label="Opzioni schermo" aria-expanded="false" aria-controls="phoneTools">${tools}</button>
@@ -73,10 +74,10 @@
   function updatePath() {
     if (!active) return;
     const route = $("connectionRoute").textContent, rtt = $("connectionRtt").textContent;
-    $("phonePath").textContent = [route, rtt].filter(s => s && s !== "—").join(" · ") || "Canale verificato";
+    $("phonePath").textContent = displayNotice(active) || [route, rtt].filter(s => s && s !== "—").join(" · ") || "Canale verificato";
   }
   const routeObserver = new MutationObserver(updatePath);
-  for (const id of ["connectionRoute", "connectionRtt"]) routeObserver.observe($(id), {childList: true});
+  for (const id of ["connectionRoute", "connectionRtt", "frameInfo"]) routeObserver.observe($(id), {childList: true});
 
   // Keep the keyboard and safe areas outside the remote image on iOS and Android.
   function fit() {
@@ -118,6 +119,7 @@
   }
   function sync() {
     const session = selected();
+    $("phoneWake").hidden = $("wakeScreen").hidden;
     if (session !== minimized) minimized = null;
     if (active && (session !== active || !live())) leave();
     image = session?.video ? $("screenVideo") : $("screenImage");

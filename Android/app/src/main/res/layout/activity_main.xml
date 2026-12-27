@@ -99,13 +99,14 @@
                 android:textColor="@color/white"
                 android:visibility="gone" />
             <Button style="@style/Action"
+                android:id="@+id/accessibility"
+                android:background="@drawable/bg_on_blue"
+                android:text="@string/enable_accessibility"
+                android:visibility="gone" />
+            <Button style="@style/Action"
                 android:id="@+id/connect"
                 android:background="@drawable/bg_on_blue"
                 android:text="@string/connect_to_server"
-                android:visibility="gone" />
-            <Button style="@style/Action"
-                android:id="@+id/pause"
-                android:background="@drawable/bg_on_blue"
                 android:visibility="gone" />
             <Button style="@style/Action"
                 android:id="@+id/pair_removed"
@@ -126,40 +127,6 @@
 
         <include layout="@layout/connection_controls" />
 
-        <LinearLayout style="@style/Block.Card"
-            android:id="@+id/accessibility"
-            android:orientation="horizontal"
-            android:padding="14dp"
-            android:background="@drawable/bg_link"
-            android:gravity="center_vertical"
-            android:focusable="true"
-            android:clickable="true">
-            <ImageView
-                android:id="@+id/accessibility_icon"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="@drawable/bg_symbol"
-                android:src="@drawable/ic_accessibility"
-                android:scaleType="center"
-                android:importantForAccessibility="no" />
-            <LinearLayout style="@style/Block"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_marginHorizontal="12dp">
-                <TextView style="@style/Body.Heading"
-                    android:textSize="16sp"
-                    android:text="@string/accessibility_settings" />
-                <TextView style="@style/Body"
-                    android:id="@+id/accessibility_status"
-                    android:layout_marginTop="2dp"
-                    android:textSize="13sp" />
-            </LinearLayout>
-            <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@drawable/ic_external"
-                android:importantForAccessibility="no" />
-        </LinearLayout>
         <TextView style="@style/Body"
             android:id="@+id/screen_warning"
             android:text="@string/screenshot_unavailable"

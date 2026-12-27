@@ -2,13 +2,15 @@ package com.ercoliconsulting.mydesk
 
 /** Offer once per app opening, unless the user explicitly asks again. */
 internal class ManualConnectionPrompt {
-    private var handled = false
+    private enum class Offer { AUTOMATIC, REQUESTED, HANDLED }
+    private var offer = Offer.AUTOMATIC
 
-    fun shouldShow(available: Boolean, alreadyConnecting: Boolean): Boolean {
-        if (alreadyConnecting) handled = true
-        return available && !handled
+    fun shouldShow(available: Boolean, alreadyConnecting: Boolean, persistent: Boolean = false): Boolean {
+        if (alreadyConnecting || (persistent && offer == Offer.AUTOMATIC)) respond()
+        return available && offer != Offer.HANDLED
     }
 
-    fun respond() { handled = true }
-    fun reset() { handled = false }
+    fun request() { offer = Offer.REQUESTED }
+    fun respond() { offer = Offer.HANDLED }
+    fun reset() { offer = Offer.AUTOMATIC }
 }

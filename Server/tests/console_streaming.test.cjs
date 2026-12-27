@@ -66,7 +66,9 @@ function consoleApp() {
         if (!elements.has(id)) elements.set(id, { appendChild() {}, removeAttribute(name) { delete this[name]; } });
         return elements.get(id);
       },
-      querySelectorAll: () => [],
+      querySelectorAll(selector) {
+        return selector === "[data-action]" ? [this.getElementById("wakeScreen")] : [];
+      },
     },
   });
   vm.runInContext(source, scope);
@@ -88,6 +90,31 @@ function consoleApp() {
   };
   return { ws, scope, elements, blobs, revoked, start, intervals, events, controls, deliverFrame };
 }
+
+test("wake works on the verified JPEG channel before the first frame and stays out of Live", () => {
+  const {scope, elements, controls, start, deliverFrame} = consoleApp();
+  start();
+  const button = elements.get("wakeScreen");
+  button.dataset = {action: "WAKE_SCREEN"};
+  vm.runInContext("showSession()", scope);
+  assert.equal(button.hidden, false);
+  assert.equal(elements.get("screenStandby").hidden, false);
+  assert.equal(elements.get("standbyTitle").textContent, "In attesa dello schermo");
+  button.onclick();
+  assert.deepEqual(controls, [{type: "input_global_action", sessionId: "session", action: "WAKE_SCREEN"}]);
+  deliverFrame(frame({displayState: "off"}));
+  assert.equal(elements.get("frameInfo").textContent, "Schermo spento");
+  assert.equal(elements.get("standbyTitle").textContent, "Schermo spento");
+  deliverFrame(frame({frameId: 2, displayState: "locked"}));
+  assert.equal(elements.get("screenStandby").hidden, true);
+  assert.match(elements.get("frameInfo").textContent, /Telefono bloccato/);
+  deliverFrame(frame({frameId: 3, displayState: "on"}));
+  assert.match(elements.get("frameInfo").textContent, /frame 3/);
+  vm.runInContext('state.sessions.get("session").video = true; showSession()', scope);
+  assert.equal(button.hidden, true);
+  button.onclick();
+  assert.equal(controls.length, 1);
+});
 
 test("live stats follow the selected session, ignore stale answers and stop on close", async () => {
   const {scope, elements, intervals} = consoleApp();

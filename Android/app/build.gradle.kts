@@ -22,8 +22,8 @@ android {
         applicationId = "com.ercoliconsulting.mydesk"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.4.1"
+        versionCode = 14
+        versionName = "0.4.4"
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"${defaultServer.toASCIIString().removeSuffix("/")}\"")
 
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"

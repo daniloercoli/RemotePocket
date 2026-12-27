@@ -122,7 +122,7 @@ input, textarea, select { scroll-margin-block: 84px; }
   .filter-bar > label { min-width: 0; }
   .filter-bar > button { padding: 10px 12px; }
   .filter-bar select { padding-inline: 7px; }
-  .remote-controls > .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .remote-controls > .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
   .remote-controls > .row > button { font-size: 12px; padding: 6px 3px; }
 }
 @media (max-width: 540px) {
@@ -178,6 +178,9 @@ body.phone-playing { overflow: hidden; overscroll-behavior: none; background: #0
   background: transparent; border-radius: 12px;
 }
 .phone-player .phone-dock button { width: min(15%, 72px); }
+@media (max-width: 359px) {
+  .phone-player .phone-dock { padding-inline: 4px; gap: 0; }
+}
 .phone-player .phone-dock button:is(:active, [aria-pressed="true"], [aria-expanded="true"]) { color: white; background: #285fc7; }
 .phone-player .icon { width: 22px; height: 22px; flex-basis: 22px; stroke-width: 1.8; }
 .phone-player button:focus-visible { outline-offset: -3px; outline-width: 2px; }

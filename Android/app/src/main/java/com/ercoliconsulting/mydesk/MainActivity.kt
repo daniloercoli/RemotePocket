@@ -29,6 +29,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+private const val ACCESSIBILITY_REQUEST = 7402
+
 class MainActivity : Activity() {
     private val httpClient = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
     private var pairingCall: Call? = null
@@ -41,6 +43,7 @@ class MainActivity : Activity() {
     private var displayedRequest: String? = null
     private var connectionPrompt = ManualConnectionPrompt()
     private var connectionDialog: SupportDialog? = null
+    private var accessibilityDialog: SupportDialog? = null
     private val listener: (AgentController.State) -> Unit = { renderState(it) }
     private val consentListener: (E2eeConsentController.Request?) -> Unit = { renderConsent(it) }
     private val diagnosticsRefresh = Runnable {
@@ -95,7 +98,10 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
             }
         }
-        click(R.id.accessibility) { openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+        click(R.id.accessibility) {
+            accessibilityDialog = SupportDialog.accessibility(this) { openSettings(it, ACCESSIBILITY_REQUEST) }
+            accessibilityDialog?.show()
+        }
         click(R.id.pair_again) {
             AlertDialog.Builder(this)
                 .setTitle(R.string.pair_again_title)
@@ -110,13 +116,14 @@ class MainActivity : Activity() {
         }
         click(R.id.pair_removed) { editPairing(true) }
         click(R.id.cancel_pair) { editPairing(false) }
-        click(R.id.pause) {
-            if (store.paused && !store.keepConnected) connectionPrompt.reset()
-            AgentController.pause(this)
-        }
         click(R.id.connect) {
-            connectionPrompt.reset()
-            updateConnectionDialog(store)
+            if (AgentController.hasConnectionRequest(store)) {
+                connectionPrompt.respond()
+                AgentController.disconnect(this)
+            } else {
+                connectionPrompt.request()
+                updateConnectionDialog(store)
+            }
         }
         click(R.id.ice_debug) {
             if (AgentController.canEditDiagnostics()) {
@@ -132,10 +139,13 @@ class MainActivity : Activity() {
         click(R.id.retry) { AgentController.retryConfiguration(this) }
         click(R.id.options) { showOptions(findViewById<View>(R.id.wake_options).visibility != View.VISIBLE) }
         click(R.id.sms) { requestPermissions(arrayOf(Manifest.permission.RECEIVE_SMS), 100) }
-        click(R.id.telegram) { openSettings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
-        click(R.id.battery) { openSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
+        click(R.id.telegram) { openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        click(R.id.battery) { openSettings(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
         findViewById<Switch>(R.id.keep_connected).setOnCheckedChangeListener { _, checked ->
             if (store.keepConnected != checked) AgentController.setKeepConnected(this, checked)
+        }
+        findViewById<Switch>(R.id.wake_enabled).setOnCheckedChangeListener { _, checked ->
+            if (store.wakeEnabled != checked) AgentController.setWakeEnabled(this, checked)
         }
         click(R.id.revoke) {
             AlertDialog.Builder(this).setMessage(R.string.e2ee_revoke_confirmation)
@@ -171,9 +181,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openSettings(action: String) {
+    private fun openSettings(intent: Intent, requestCode: Int = -1) {
         try {
-            startActivity(Intent(action))
+            startActivityForResult(intent, requestCode)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_LONG).show()
         } catch (_: SecurityException) {
@@ -233,6 +243,8 @@ class MainActivity : Activity() {
         resumed = false
         findViewById<View>(R.id.ice_debug).removeCallbacks(diagnosticsRefresh)
         form.showPassword(false)
+        accessibilityDialog?.dismiss()
+        accessibilityDialog = null
         dismissConnectionDialog()
         dismissConsentDialog()
         super.onPause()
@@ -254,6 +266,8 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // Let the user see the updated button before asking to connect.
+        if (requestCode == ACCESSIBILITY_REQUEST) connectionPrompt.respond()
         if (requestCode != 7401) return
         val id = projectionResultId ?: return
         projectionResultId = null
@@ -324,30 +338,44 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.connection_controls).visible(showDashboard)
         findViewById<View>(R.id.dashboard).visible(showDashboard)
         findViewById<View>(R.id.remove).visible((paired || store.corrupt) && !editing)
-        val canConnect = showDashboard && AgentController.canConnectManually()
-        findViewById<View>(R.id.connect).visible(canConnect)
-        findViewById<Button>(R.id.pause).apply {
-            visible(paired)
-            setText(if (store.paused) R.string.resume_control else R.string.pause_control)
-            backgroundTintList = if (canConnect) getColorStateList(android.R.color.transparent) else null
-            setTextColor(getColor(if (canConnect) R.color.white else R.color.primary))
+        val needsAccessibility = !editing && !notice && (state == State.ACCESSIBILITY_DISABLED ||
+            (state == State.UNPAIRED && !AgentController.accessibilityEnabled(this)))
+        findViewById<View>(R.id.accessibility).visible(needsAccessibility)
+        val requested = AgentController.hasConnectionRequest(store)
+        findViewById<Button>(R.id.connect).apply {
+            visible(paired && !needsAccessibility && (requested || (!editing && AgentController.canConnectManually())))
+            setText(when {
+                state == State.CONNECTING -> R.string.cancel_connection
+                requested -> R.string.disconnect
+                else -> R.string.connect_to_server
+            })
         }
         if (paired) {
-            findViewById<Switch>(R.id.keep_connected).isChecked = store.keepConnected
-            val pending = store.configurationPending
-            findViewById<View>(R.id.retry).visible(pending && !store.paused)
-            findViewById<TextView>(R.id.configuration_status).setText(
-                if (pending) R.string.state_wake_setup_required else R.string.wake_configured
+            val persistent = store.keepConnected
+            findViewById<Switch>(R.id.keep_connected).isChecked = persistent
+            findViewById<TextView>(R.id.connection_duration).setText(
+                if (persistent) R.string.keep_connected_guide else R.string.temporary_guide
             )
+            findViewById<Switch>(R.id.wake_enabled).isChecked = store.wakeEnabled
+            val pending = store.wakeEnabled && store.configurationPending
+            val sms = store.smsAllowed
+            val telegram = store.telegramAllowed
+            findViewById<View>(R.id.retry).visible(pending)
+            findViewById<TextView>(R.id.configuration_status).setText(when {
+                !store.wakeEnabled -> R.string.wake_guide
+                pending -> R.string.state_wake_setup_required
+                !sms && !telegram -> R.string.wake_permissions_needed
+                else -> R.string.wake_enabled_guide
+            })
             val channel = when (store.lastWakeChannel) {
                 "sms" -> "SMS"
                 "telegram" -> "Telegram"
                 "app" -> getString(R.string.activation_from_app)
                 else -> "—"
             }
-            val sms = checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
             findViewById<TextView>(R.id.wake_status).text = getString(R.string.wake_status, channel,
-                getString(if (sms) R.string.permission_granted else R.string.permission_missing))
+                getString(if (sms) R.string.permission_granted else R.string.permission_missing),
+                getString(if (telegram) R.string.permission_granted else R.string.permission_missing))
             renderIdentity(config)
         }
         updateConnectionDialog(store)
@@ -357,13 +385,11 @@ class MainActivity : Activity() {
         val (badge, description) = when (state) {
             State.UNPAIRED -> R.string.badge_unpaired to R.string.setup_guide
             State.ACCESSIBILITY_DISABLED -> R.string.badge_disabled to R.string.state_accessibility
-            State.SETUP_REQUIRED -> R.string.badge_setup to R.string.state_wake_setup_required
             State.WAITING -> R.string.badge_waiting to R.string.state_waiting
             State.CONNECTING -> R.string.badge_connecting to R.string.state_connecting
             State.ONLINE -> R.string.badge_online to R.string.state_online
             State.ACTIVE -> R.string.badge_active to R.string.state_active
             State.RECONNECTING -> R.string.badge_reconnecting to R.string.state_reconnecting
-            State.PAUSED -> R.string.badge_paused to R.string.state_paused
             State.INVALID -> R.string.badge_invalid to R.string.state_invalid
             State.REMOVED -> R.string.badge_removed to R.string.state_removed
         }
@@ -386,14 +412,6 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.server).apply {
             visible(config != null)
             text = config?.backendUrl
-        }
-        val enabled = AgentController.accessibilityEnabled(this)
-        val status = getString(if (enabled) R.string.accessibility_active else R.string.accessibility_guide)
-        findViewById<TextView>(R.id.accessibility_status).text = status
-        findViewById<View>(R.id.accessibility).contentDescription = getString(R.string.accessibility_open, status)
-        findViewById<ImageView>(R.id.accessibility_icon).apply {
-            imageTintList = getColorStateList(if (enabled) R.color.success else R.color.primary)
-            backgroundTintList = getColorStateList(if (enabled) R.color.success_tint else R.color.tint)
         }
     }
 
@@ -505,12 +523,13 @@ class MainActivity : Activity() {
         if (!resumed || isFinishing || isDestroyed) return
         val shouldShow = connectionPrompt.shouldShow(
             available = AgentController.canConnectManually(),
-            alreadyConnecting = store.keepConnected || AgentController.hasConnectionRequest(),
+            alreadyConnecting = AgentController.hasConnectionRequest(store),
+            persistent = store.keepConnected,
         )
         if (E2eeConsentController.pending != null || editing || !shouldShow) { dismissConnectionDialog(); return }
         if (connectionDialog != null) return
         val config = store.load() ?: return
-        val dialog = SupportDialog.connection(this, config.backendUrl) { connect ->
+        val dialog = SupportDialog.connection(this, config.backendUrl, store.keepConnected) { connect ->
             connectionPrompt.respond()
             if (connect) AgentController.connectManually()
         }

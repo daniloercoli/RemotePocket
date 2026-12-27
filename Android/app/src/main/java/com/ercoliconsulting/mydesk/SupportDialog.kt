@@ -2,7 +2,11 @@ package com.ercoliconsulting.mydesk
 
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -55,10 +59,25 @@ internal class SupportDialog private constructor(
     }
 
     companion object {
-        fun connection(context: Context, server: String, onDecision: (Boolean) -> Unit) =
+        fun accessibility(context: Context, openSettings: (Intent) -> Unit) =
+            SupportDialog(context, R.layout.dialog_accessibility, null) { confirmed ->
+                if (confirmed) openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }.apply {
+                setTitle(R.string.enable_accessibility)
+                findViewById<TextView>(R.id.accessibility_guide).text =
+                    context.getString(R.string.accessibility_guide, context.getString(R.string.accessibility_service_name))
+                if (Build.VERSION.SDK_INT < 33) findViewById<View>(R.id.restricted_settings).visibility = View.GONE
+                findViewById<View>(R.id.app_info).setOnClickListener {
+                    dismiss()
+                    openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                }
+            }
+
+        fun connection(context: Context, server: String, persistent: Boolean = false, onDecision: (Boolean) -> Unit) =
             SupportDialog(context, R.layout.dialog_connection, null, { onDecision(it) }).apply {
                 setTitle(R.string.connect_on_open_title)
                 findViewById<TextView>(R.id.connection_address).text = server
+                if (persistent) findViewById<TextView>(R.id.connection_message).setText(R.string.connect_persistent_message)
             }
 
         fun consent(context: Context, request: E2eeConsentController.Request, onDecision: (Boolean, String) -> Unit) =

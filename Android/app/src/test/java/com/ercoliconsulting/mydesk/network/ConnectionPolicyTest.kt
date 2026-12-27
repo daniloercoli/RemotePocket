@@ -39,13 +39,34 @@ class ConnectionPolicyTest {
         policy.sessionEnded(1000)
         assertEquals(300_010L, policy.deadline)
     }
-    @Test fun switchingModesAndPauseRespectActiveSession() {
+    @Test fun persistentConnectionSurvivesNetworkLossUntilExplicitDisconnect() {
         val policy = ConnectionPolicy()
-        policy.changeMode(true)
+        assertTrue(policy.wake(0))
+        policy.setPersistent(true, 1)
+        assertNull(policy.deadline)
+        policy.sessionStarted()
+        policy.sessionEnded(2)
         assertTrue(policy.shouldConnect(Long.MAX_VALUE))
-        policy.changeMode(false)
-        assertFalse(policy.shouldConnect(0))
-        policy.changeMode(true); policy.sessionStarted(); policy.changeMode(false)
+        assertFalse(policy.wake(3))
+        policy.reset()
+        assertFalse(policy.shouldConnect(4))
+        assertTrue(policy.wake(5))
+    }
+
+    @Test fun disablingPersistenceWhileOnlineStartsATemporaryWindow() {
+        val policy = ConnectionPolicy()
+        policy.setPersistent(true, 0)
+        policy.setPersistent(false, 10)
+        policy.setPersistent(false, 500)
+        assertTrue(policy.shouldConnect(600_009))
+        assertFalse(policy.shouldConnect(600_010))
+    }
+
+    @Test fun switchingModesRespectsActiveSession() {
+        val policy = ConnectionPolicy()
+        policy.setPersistent(true, 0)
+        policy.sessionStarted()
+        policy.setPersistent(false, 1)
         assertTrue(policy.shouldConnect(1))
         policy.sessionEnded(2)
         assertEquals(300_002L, policy.deadline)

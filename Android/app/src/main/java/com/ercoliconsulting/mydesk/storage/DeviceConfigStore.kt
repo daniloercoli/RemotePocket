@@ -1,7 +1,13 @@
 package com.ercoliconsulting.mydesk.storage
 
+import android.Manifest
+import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -12,10 +18,34 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import com.ercoliconsulting.mydesk.network.WakeNonces
 import com.ercoliconsulting.mydesk.projection.VideoQuality
+import com.ercoliconsulting.mydesk.wake.TelegramWakeListener
 
-class DeviceConfigStore(context: Context) {
+class DeviceConfigStore(private val context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("mydesk_device_config", Context.MODE_PRIVATE)
+
+    val smsAllowed: Boolean
+        get() = context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
+    val telegramAllowed: Boolean
+        get() {
+            val listener = ComponentName(context, TelegramWakeListener::class.java)
+            return if (Build.VERSION.SDK_INT >= 27) {
+                context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(listener)
+            } else {
+                Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+                    .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == listener }
+            }
+        }
+
+    init {
+        // Upgrade existing pairings once. A previously paused phone must stay offline.
+        if (prefs.contains("device_id") && !prefs.contains("wake_enabled")) {
+            val enabled = !prefs.getBoolean("paused", false) && !invalid
+            prefs.edit().remove("paused")
+                .putBoolean("wake_enabled", enabled && (smsAllowed || telegramAllowed))
+                .putBoolean("resume_connection", enabled && keepConnected).commit()
+        }
+    }
 
     var corrupt = false
         private set
@@ -25,9 +55,20 @@ class DeviceConfigStore(context: Context) {
     internal var videoQuality: VideoQuality
         get() = VideoQuality.entries.firstOrNull { it.name == prefs.getString("video_quality", null) } ?: VideoQuality.AUTO
         set(value) { prefs.edit().putString("video_quality", value.name).apply() }
-    var keepConnected: Boolean
+    val keepConnected: Boolean
         get() = prefs.getBoolean("keep_connected", false)
-        set(value) { prefs.edit().putBoolean("keep_connected", value).commit() }
+    var wakeEnabled: Boolean
+        get() = prefs.getBoolean("wake_enabled", false)
+        set(value) { prefs.edit().putBoolean("wake_enabled", value).commit() }
+    var resumeConnection: Boolean
+        get() = keepConnected && prefs.getBoolean("resume_connection", false)
+        set(value) { prefs.edit().putBoolean("resume_connection", value && keepConnected).commit() }
+
+    fun setKeepConnected(value: Boolean, online: Boolean) {
+        prefs.edit().putBoolean("keep_connected", value)
+            .putBoolean("resume_connection", value && online).commit()
+    }
+
     val wakeKey: String?
         get() = try { prefs.getString("wake_key", null)?.let { decrypt(it) } } catch (_: Exception) { null }
     val configurationPending: Boolean
@@ -48,12 +89,13 @@ class DeviceConfigStore(context: Context) {
             ?: return false
         return prefs.edit().putStringSet("wake_nonces", live).commit()
     }
-    var paused: Boolean
-        get() = prefs.getBoolean("paused", false)
-        set(value) { prefs.edit().putBoolean("paused", value).commit() }
     var invalid: Boolean
         get() = prefs.getBoolean("invalid", false)
-        set(value) { prefs.edit().putBoolean("invalid", value).commit() }
+        set(value) {
+            val edit = prefs.edit().putBoolean("invalid", value)
+            if (value) edit.remove("resume_connection")
+            edit.commit()
+        }
     fun clear() { prefs.edit().clear().commit() }
     val removedServer: String?
         get() = prefs.getString("removed_server", null)
@@ -84,6 +126,8 @@ class DeviceConfigStore(context: Context) {
     fun save(config: DeviceConfig) {
         check(prefs.edit()
             .remove("removed_server")
+            .remove("paused").remove("resume_connection")
+            .putBoolean("keep_connected", false).putBoolean("wake_enabled", false)
             .remove("wake_key").remove("synced_keep_connected").remove("wake_nonces").remove("last_wake_channel")
             .putBoolean("invalid", false)
             .putString("backend_url", config.backendUrl)

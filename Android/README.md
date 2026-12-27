@@ -116,8 +116,10 @@ The application ID is `com.ercoliconsulting.mydesk`. Android installs this build
 2. Create a pairing code in the console. It has 8 characters, works once and expires after 10 minutes by default.
 3. Check that the server URL matches your console. Enter a device name, the code and a device password of at least 8 characters.
 4. Tap **Associa dispositivo**.
-5. Tap **Accessibilità** below the status panel and enable **RemotePocket – Controllo remoto** in Android settings. The shortcut is available before and after pairing. Check its status when you return to the app.
-6. Confirm **Connetti** when the app offers to connect, or configure SMS/Telegram activation below. Before the first session, complete the endpoint identity checks below; then enter the device password in the console and open a session.
+5. If the top button says **Abilita accessibilità**, tap it, read the explanation and choose **Apri accessibilità**. In Android, enable **RemotePocket – Controllo remoto**. You can also do this before pairing.
+6. Return to the app, tap **Connetti al server** and confirm **Connetti**, or configure SMS/Telegram activation below. Before the first session, complete the endpoint identity checks below, then enter the device password in the console and open a session.
+
+On Android 13 or later, if Android reports a restricted setting, **Apri informazioni app** opens the installed app's details. Only for a trusted installation, use the three-dot menu to allow restricted settings. Then return to Accessibility to enable the service. Opening either settings page grants no permission by itself.
 
 The device password is separate from the account password. The app does not save the pairing code or device password. It saves the server URL, device ID and name, and stores the device token and dedicated wake key encrypted with Android Keystore.
 
@@ -163,7 +165,7 @@ Signed WebRTC descriptions bind the endpoint identities to the native DTLS
 DataChannel. Standard screenshots and commands use that channel. Live HD
 sends screen video over SRTP. WSS carries signaling, authorization and
 heartbeats. No plaintext content fallback exists. An expired
-15-second authorization lease, WSS loss, pause, revocation or session end closes
+15-second authorization lease, WSS loss, local disconnection, revocation or session end closes
 the peer connection. The browser's JavaScript origin remains trusted.
 
 This profile is classical E2EE; it makes no post-quantum qualification claim.
@@ -182,43 +184,46 @@ the default empty ICE list supports reachable host candidates only.
 
 ## Connect by opening the app
 
-With **Mantieni connessione al server** OFF, opening or returning to the app offers
-**Connettersi al server?** when the paired device is idle and accessibility is ready.
-Check the URL under **Indirizzo del server** and choose **Connetti** to make the
-phone available for interactive support. If the address requires a VPN, connect
-the VPN separately first.
+Tap **Connetti al server** on the paired phone with accessibility enabled. Check
+the address in **Connettersi al server?** and choose **Connetti** or **Non ora**.
+Connect any required VPN first. Manual connections need no messaging permissions
+or wake key. The operator still needs the device password to open a session.
 
-Choose **Non ora** to keep waiting locally. While waiting, tap **Connetti al server**
-at the top of the screen to reopen the dialog. After **Sospendi controllo**,
-tapping **Riprendi controllo** also brings back the dialog. Only **Connetti**
-in the dialog starts a manual connection.
+The two switches in **Connessione** start OFF for new pairings. Neither switch
+starts a connection on its own.
 
-This option needs no SMS/Telegram permissions or wake key. It opens the existing
-authenticated WebSocket for up to 10 minutes, keeps it open during a session, then
-allows 5 minutes after the session ends. The operator still opens the session from
-the console using the device password. The app records **Conferma nell’app** as the
-last activation channel; it sends no SMS/Telegram wake receipt to the server.
+| Switch | OFF | ON |
+|---|---|---|
+| **Mantieni connessione al server** | Allow 10 minutes to start a session, stay connected during it and allow 5 minutes afterwards. | Once online, reconnect after network loss and restart, until you disconnect. |
+| **Attiva tramite SMS o Telegram** | Ignore activation commands. | A valid signed command on an authorized channel can connect an idle phone, including after a manual disconnect. |
 
-There is no prompt while continuous mode is ON, the agent is connecting, online,
-in a session or reconnecting, or control is paused. The offer waits for pairing
-and accessibility to be ready. After you decline or dismiss the dialog, it
-won't appear automatically again until you reopen the app, even if you rotate
-the screen. If an SMS or Telegram activation arrives while the dialog is visible,
-the dialog closes without opening a second connection or extending the existing
-window.
+With persistence OFF, the app also offers the dialog once per opening while
+idle. Dismissing it or rotating the phone never starts a connection. An accepted
+message closes an open dialog without starting a second connection.
+
+Use **Annulla connessione** during the initial attempt or **Disconnetti** while
+online, in a session or reconnecting. This stops retries and clears automatic
+restart without changing either switch. To stay offline, turn off message
+activation too. A restart never restores an interrupted support session.
+Android must start the accessibility service and make app storage available
+before the phone can reconnect.
 
 ## SMS and Telegram activation
 
-After pairing, open **Connessione → Attivazione e batteria** for the optional permissions and the last activation channel.
+Enable **Attiva tramite SMS o Telegram** on the phone. Open **Attivazione e batteria**
+for channel permissions and the last activation channel. Disabling message
+activation leaves the current connection and Android permissions unchanged.
 
-**Mantieni connessione al server** defaults to OFF, including after an upgrade without a saved preference. Until a local confirmation or wake command, the agent waits locally, with no server socket, heartbeat or polling. Enable it to keep the old continuous connection behavior.
+When upgrading an existing pairing, previously paused phones stay disconnected
+with message activation off. Other phones retain continuous service if enabled
+and allow messages if a reception permission was already granted.
 
 1. Ensure the server has `MYDESK_ENCRYPTION_KEY` configured. Pairing or the first run of an upgraded agent provisions its wake key without changing the existing pairing. A failed setup remains visible; use **Riprova configurazione attivazione** after correcting it. No automatic retry loop runs.
 2. For SMS, tap **Abilita ricezione SMS** and grant the permission. Use a SIM that can receive SMS. Android classifies `RECEIVE_SMS` as hard restricted: the APK installer must allowlist it as well as the user granting it. Verify your enterprise installation procedure on the actual device; no inbox-reading or SMS-sending permission is requested.
 3. For Telegram, tap **Abilita accesso notifiche Telegram** and allow RemotePocket. The official Telegram/Telegram X app must receive and publish the message text in its notification. There is no installation check and no bot requirement. Disabled notifications, hidden previews, an open conversation, work-profile restrictions or delivery suppression can prevent activation.
 4. On sideloaded APKs, Android may require **Allow restricted settings** in app information before accessibility/notification access can be enabled. Exclude RemotePocket from battery optimization using the app's settings button; verify any additional manufacturer background restrictions during provisioning.
 
-Once setup is complete, **In attesa di connessione dall’app, SMS o Telegram** is the expected idle state with continuous connection OFF. The console can show the device as offline while it is waiting. You may enable either reception channel or both; no preferred-channel selection is required.
+**Disconnesso** is the expected idle state. Either or both channels can be enabled.
 
 ### Each time support is needed
 
@@ -229,9 +234,12 @@ Once setup is complete, **In attesa di connessione dall’app, SMS o Telegram** 
 
 The command must be received before its expiry, ten minutes after generation. Once accepted, it opens a separate ten-minute connection window measured from receipt. The same command can activate only once, even across restarts or delivery through both channels. Neither sender name nor phone number replaces signature verification. The app shows the last activation channel. A wake command connects the agent to the server. Live HD still requires someone at the phone to approve screen sharing for each session.
 
-No local tap is needed to connect. The device still needs internet for the server connection, and accessibility must already be enabled. If no session starts, connection attempts stop 10 minutes after receipt. After a session ends or loses its connection, the agent remains available/retries for at most 5 minutes; a new session cancels that deadline. Additional messages while awake do not extend it. A reboot returns on-demand mode to local waiting.
+No local tap is needed to connect. The device needs internet and accessibility.
+Additional messages while connected do not extend deadlines. A reboot clears
+temporary availability. Switching persistence off while online starts a ten-minute
+window, or keeps the active session and its five-minute grace period.
 
-Turning continuous mode OFF disconnects immediately when idle, or 5 minutes after the current session ends. Pausing always disconnects and ignores wake messages. A wake command does not unlock the screen, enable accessibility, or bypass the device password.
+A wake command does not unlock the screen, enable accessibility, or bypass the device password.
 
 See the [complete workflow, timing example, troubleshooting and hardware checklist](../Server/docs/wake-activation.md).
 
@@ -251,7 +259,7 @@ Debug builds allow HTTP for local development. Release builds require HTTPS with
 
 Keep the device unlocked and the accessibility service enabled. The console displays JPEG screenshots in Standard and a video stream in Live HD. In both modes you can send taps and swipes, enter text in supported fields and use Android navigation buttons. Text input depends on the app and field being controlled.
 
-Use the pause button in RemotePocket Agent to disconnect and stop remote control. The pause stays active after a restart; resume restores local waiting or the continuous connection, according to the saved preference. Removing the local configuration lets you pair again. To revoke access on the server, use the device's revoke button in the console.
+Use **Disconnetti** to end the session and disconnect the phone. Removing the local configuration lets you pair again. To revoke access on the server, use the device's revoke button in the console.
 
 If the network connection drops, the app tries to reconnect. Open a new remote session once it is online again. Invalid or revoked credentials require a new pairing.
 
@@ -289,9 +297,9 @@ relay-only mode never falls back to direct candidates.
 | --- | --- |
 | Gradle cannot find Java or the SDK | Select JDK 17 and check `JAVA_HOME`, `ANDROID_HOME` or `local.properties`. |
 | Pairing fails | Check the server address, network, unused pairing code and device password length. Generate a new code if it has expired. |
-| Device is offline while waiting | This is normal with continuous connection OFF. Open the app and choose **Connetti**, or send a fresh signed SMS or Telegram message, then wait for online presence. |
-| Device stays offline after a wake message | Check expiry, SMS permission or Telegram notification text/access, accessibility, pause, internet and battery restrictions. See the [activation troubleshooting guide](../Server/docs/wake-activation.md#if-activation-does-not-work). |
-| No Standard screenshots | Use Android 11 or newer, enable accessibility and keep the device unlocked. |
+| Device is offline while waiting | Open the app and use **Connetti al server**, or send a fresh signed message if enabled. |
+| Device stays offline after a wake message | Check **Attiva tramite SMS o Telegram**, expiry, SMS permission or Telegram notification text/access, accessibility, internet and battery restrictions. See the [activation troubleshooting guide](../Server/docs/wake-activation.md#if-activation-does-not-work). |
+| No Standard screenshots | Use Android 11 or newer and enable accessibility. If the screen is off, press **Risveglia** in the verified session. Unlock the phone locally if prompted. Android may hide protected content. |
 | Live HD waits for confirmation | Open RemotePocket on the unlocked phone and approve screen sharing for this session. A previously approved browser still needs capture consent. |
 | Live HD starts but the screen stays blank | Check the [Live HD diagnostics](../docs/debug-connessione.it.md#se-usi-live-hd) for the first decoded frame. To switch modes, close the session first. |
 | Session stays pending | Verify the phone fingerprint in the browser, open Android to approve a new browser key, and check ICE/STUN/TURN reachability. There is no unencrypted fallback. |

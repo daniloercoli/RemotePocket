@@ -11,7 +11,7 @@ import com.ercoliconsulting.mydesk.storage.DeviceConfigStore
 
 /** Owns availability, reconnect scheduling and deadlines independently of socket heartbeats. */
 class AgentConnectionManager(private val service: MyDeskAccessibilityService) {
-    private val policy = ConnectionPolicy(DeviceConfigStore(service).keepConnected)
+    private val policy = ConnectionPolicy()
     private val timer = Handler(Looper.getMainLooper())
     private val retry = Handler(Looper.getMainLooper())
     private var stopping = false
@@ -23,12 +23,13 @@ class AgentConnectionManager(private val service: MyDeskAccessibilityService) {
 
     fun refresh() {
         val store = DeviceConfigStore(service)
-        policy.changeMode(store.keepConnected)
         val config = store.load()
-        if (config == null || store.paused || store.invalid) { stop("unavailable"); return }
-        if (!policy.shouldConnect(SystemClock.elapsedRealtime())) {
+        if (config == null || store.invalid) { stop("unavailable"); return }
+        val now = SystemClock.elapsedRealtime()
+        policy.setPersistent(store.resumeConnection, now)
+        if (!policy.shouldConnect(now)) {
             stop("idle_timeout")
-            AgentController.publish(if (store.configurationPending) AgentController.State.SETUP_REQUIRED else AgentController.State.WAITING)
+            AgentController.publish(AgentController.State.WAITING)
             return
         }
         if (client == null) {
@@ -41,7 +42,7 @@ class AgentConnectionManager(private val service: MyDeskAccessibilityService) {
 
     fun wake(command: WakeCommand, channel: String, receivedAt: Long): Boolean {
         if (SystemClock.elapsedRealtime() - receivedAt >= ConnectionPolicy.INITIAL_WINDOW_MS) return false
-        if (!policy.wake(receivedAt)) return false
+        if (hasConnectionRequest || !policy.wake(receivedAt)) return false
         receipt = channel to command.nonce
         refresh()
         return true
@@ -52,12 +53,11 @@ class AgentConnectionManager(private val service: MyDeskAccessibilityService) {
 
     fun canConnectManually(): Boolean {
         val store = DeviceConfigStore(service)
-        return !store.keepConnected && !store.paused && !store.invalid &&
-            store.load() != null && !hasConnectionRequest
+        return !store.invalid && store.load() != null && !hasConnectionRequest
     }
 
     fun connectManually(): Boolean {
-        // Recheck after consent: an SMS, a mode change or pause may have intervened.
+        // An incoming message may have connected the device while the dialog was open.
         if (!canConnectManually() || !policy.wake(SystemClock.elapsedRealtime())) return false
         receipt = null // Local consent is not a signed SMS/Telegram wake receipt.
         refresh()
@@ -66,10 +66,18 @@ class AgentConnectionManager(private val service: MyDeskAccessibilityService) {
 
     fun isAllowed(): Boolean {
         val store = DeviceConfigStore(service)
-        return !store.paused && !store.invalid && policy.shouldConnect(SystemClock.elapsedRealtime())
+        return !store.invalid && policy.shouldConnect(SystemClock.elapsedRealtime())
     }
 
-    fun registered() { AgentController.publish(AgentController.State.ONLINE) }
+    fun registered() {
+        val store = DeviceConfigStore(service)
+        if (store.keepConnected && !store.resumeConnection) {
+            store.resumeConnection = true
+            policy.setPersistent(true, SystemClock.elapsedRealtime())
+            scheduleDeadline()
+        }
+        AgentController.publish(AgentController.State.ONLINE)
+    }
 
     fun sessionStarted() { policy.sessionStarted(); scheduleDeadline() }
 

@@ -5,6 +5,7 @@ import android.os.Looper
 import android.os.SystemClock
 import com.ercoliconsulting.mydesk.E2eeConsentController
 import com.ercoliconsulting.mydesk.accessibility.MyDeskAccessibilityService
+import com.ercoliconsulting.mydesk.accessibility.isSupportedAction
 import com.ercoliconsulting.mydesk.storage.DeviceConfig
 import com.ercoliconsulting.mydesk.storage.DeviceConfigStore
 import com.ercoliconsulting.mydesk.projection.ProjectionConsent
@@ -212,7 +213,8 @@ internal class E2eeRemoteSession(
                         (if (video) setOf("screenWidth", "screenHeight") else emptySet())
                 }
                 "input_global_action" -> {
-                    require(message.get("action") is String && message.getString("action") in setOf("BACK", "HOME", "RECENTS", "NOTIFICATIONS", "QUICK_SETTINGS"))
+                    val action = message.get("action")
+                    require(action is String && isSupportedAction(action, video))
                     common + "action"
                 }
                 "input_text" -> {

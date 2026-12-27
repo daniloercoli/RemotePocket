@@ -1,7 +1,9 @@
 package com.ercoliconsulting.mydesk.network
 
+import android.app.KeyguardManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import com.ercoliconsulting.mydesk.AgentController
 import com.ercoliconsulting.mydesk.BuildConfig
 import com.ercoliconsulting.mydesk.accessibility.MyDeskAccessibilityService
@@ -57,10 +59,16 @@ class DeviceWebSocketClient(
 
     fun sendScreenFrameBinary(sessionId: String, frameId: Long, frame: CapturedFrame) {
         val now = System.currentTimeMillis()
+        val displayState = when {
+            !service.getSystemService(PowerManager::class.java).isInteractive -> "off"
+            service.getSystemService(KeyguardManager::class.java).isKeyguardLocked -> "locked"
+            else -> "on"
+        }
         val header = JSONObject()
             .put("type", "screen_frame")
             .put("sessionId", sessionId)
             .put("frameId", frameId)
+            .put("displayState", displayState)
             .put("timestamp", now)
             .put("width", frame.width)
             .put("height", frame.height)

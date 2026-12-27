@@ -7,11 +7,12 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.ercoliconsulting.mydesk.AgentController
 import com.ercoliconsulting.mydesk.network.WakeProtocol
+import com.ercoliconsulting.mydesk.storage.DeviceConfigStore
 
 class TelegramWakeListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         // Package filtering is not an installation check. The MAC authenticates the command.
-        if (sbn.packageName !in PACKAGES) return
+        if (sbn.packageName !in PACKAGES || !DeviceConfigStore(this).wakeEnabled) return
         val extras = sbn.notification.extras ?: return
         val texts = mutableListOf<CharSequence?>()
         texts.add(extras.getCharSequence(Notification.EXTRA_TEXT))

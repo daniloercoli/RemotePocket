@@ -34,6 +34,7 @@
             android:textSize="16sp"
             android:textColor="@color/ink" />
         <TextView style="@style/Body"
+            android:id="@+id/connection_message"
             android:layout_marginTop="14dp"
             android:textSize="15sp"
             android:text="@string/connect_on_open_message" />

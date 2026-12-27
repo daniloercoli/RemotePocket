@@ -2,13 +2,17 @@ package com.ercoliconsulting.mydesk.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Path
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.ercoliconsulting.mydesk.AgentController
+import com.ercoliconsulting.mydesk.WakeScreenActivity
 import com.ercoliconsulting.mydesk.network.DeviceWebSocketClient
 import com.ercoliconsulting.mydesk.network.AgentConnectionManager
 import java.util.concurrent.Executors
@@ -22,6 +26,7 @@ class MyDeskAccessibilityService : AccessibilityService() {
     private var activeSessionId: String? = null
     private var preparedSessionId: String? = null
     private val gestureConsent = GestureConsentBarrier()
+    private var nextWakeTime = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -110,9 +115,25 @@ class MyDeskAccessibilityService : AccessibilityService() {
 
     fun globalAction(action: String) {
         if (!secureControlAllowed()) return
+        if (action == "WAKE_SCREEN") {
+            wakeScreen()
+            return
+        }
         gestureConsent.actionDispatched(SystemClock.elapsedRealtime())
         val globalAction = globalActionId(action) ?: return
         performGlobalAction(globalAction)
+    }
+
+    private fun wakeScreen() {
+        val now = SystemClock.elapsedRealtime()
+        if (screenshots == null || Build.VERSION.SDK_INT < 30 || now < nextWakeTime ||
+            getSystemService(PowerManager::class.java).isInteractive) return
+        nextWakeTime = now + 3000
+        try {
+            startActivity(Intent(this, WakeScreenActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (error: SecurityException) {
+            android.util.Log.w("AccessibilityService", "Screen wake denied", error)
+        }
     }
 
     fun inputText(text: String) {

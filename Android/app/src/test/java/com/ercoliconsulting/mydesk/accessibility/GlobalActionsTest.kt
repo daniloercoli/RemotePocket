@@ -7,6 +7,18 @@ import org.junit.Test
 
 class GlobalActionsTest {
     @Test
+    fun wakeIsOnlyAcceptedForStandardSessions() {
+        assertEquals(true, isSupportedAction("WAKE_SCREEN", video = false))
+        assertEquals(false, isSupportedAction("WAKE_SCREEN", video = true))
+        assertNull(globalActionId("WAKE_SCREEN"))
+        for (video in listOf(false, true)) {
+            assertEquals(true, isSupportedAction("HOME", video))
+            assertEquals(false, isSupportedAction("home", video))
+            assertEquals(false, isSupportedAction("LOCK_SCREEN", video))
+        }
+    }
+
+    @Test
     fun quickSettingsUsesTheAndroidQuickSettingsAction() {
         assertEquals(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, globalActionId("QUICK_SETTINGS"))
     }

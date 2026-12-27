@@ -524,6 +524,7 @@ function handleBinaryMessage(buffer, authenticatedSessionId) {
     session.frameWidth = header.width;
     session.frameHeight = header.height;
     session.frameId = header.frameId;
+    session.displayState = header.displayState;
     const jpegData = new Uint8Array(buffer, 4 + headerLength);
     const url = URL.createObjectURL(new Blob([jpegData], {type: "image/jpeg"}));
     if (!session.lastFrameUrl) session.report?.("frame");
@@ -1111,6 +1112,12 @@ function showVideo(session) {
   }
 }
 
+function displayNotice(session) {
+  if (session?.displayState === "off") return "Schermo spento";
+  if (session?.displayState === "locked") return "Telefono bloccato · Sbloccalo sul dispositivo";
+  return "";
+}
+
 function showSession() {
   const session = state.sessions.get(state.activeSessionId);
   globalThis.RemotePocketDiagnostics?.select(session?.deviceId);
@@ -1126,11 +1133,15 @@ function showSession() {
   state.lastFrameUrl = session?.lastFrameUrl || null;
   $("sessionTitle").textContent = session ? `Sessione ${state.devices.find(device => device.id === session.deviceId)?.name || session.deviceId}` : "Nessuna sessione";
   $("screenImage").hidden = !state.lastFrameUrl;
-  $("screenEmpty").hidden = !!state.lastFrameUrl || !$("screenVideo").hidden || !$("videoPending").hidden;
+  const standby = session?.e2ee?.ready && !session.video && (!state.lastFrameUrl || session.displayState === "off");
+  $("screenStandby").hidden = !standby;
+  if (standby) $("standbyTitle").textContent = state.lastFrameUrl ? "Schermo spento" : "In attesa dello schermo";
+  $("screenEmpty").hidden = !!standby || !!state.lastFrameUrl || !$("screenVideo").hidden || !$("videoPending").hidden;
   if (state.lastFrameUrl) $("screenImage").src = state.lastFrameUrl;
   else $("screenImage").removeAttribute("src");
-  $("frameInfo").textContent = session?.lastFrameUrl ? `frame ${session.frameId} - ${session.frameWidth}x${session.frameHeight}`
-    : session ? (session.e2ee?.ready ? "canale verificato · attesa schermo" : "verifica end-to-end in corso") : "nessun frame";
+  $("frameInfo").textContent = displayNotice(session) || (session?.lastFrameUrl ? `frame ${session.frameId} - ${session.frameWidth}x${session.frameHeight}`
+    : session ? (session.e2ee?.ready ? "canale verificato · attesa schermo" : "verifica end-to-end in corso") : "nessun frame");
+  $("wakeScreen").hidden = !session || !!session.video;
   $("endSessionButton").disabled = !session || session.closing;
   if (!$("screenVideo").hidden) showVideoInfo(session);
   const disabled = !session || !!session.closing || !session.e2ee?.ready || (!!session.video && $("screenVideo").hidden);
@@ -1335,7 +1346,7 @@ document.addEventListener?.("visibilitychange", () => { if (document.hidden) can
 
 document.querySelectorAll("[data-action]").forEach((button) => {
   button.onclick = () => {
-    if (!state.sessionId) return;
+    if (!state.sessionId || button.hidden || button.disabled) return;
     sendWs({ type: "input_global_action", sessionId: state.sessionId, action: button.dataset.action });
   };
 });
